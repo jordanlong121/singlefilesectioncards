@@ -6880,8 +6880,10 @@ export class SectionCardsView extends ItemView {
 		// Not in the Deck, a sticky, the date grids (which place every day), a canvas
 		// (which has its tray), or the Table and Tree (which show every heading's text);
 		// the Rolodex and Day Planner do get it — one card at a time hides the rest of
-		// the note even more quietly than a sparse wall.
+		// the note even more quietly than a sparse wall. Never on mobile: the bar takes
+		// too much of a small screen.
 		const applies =
+			!Platform.isMobile &&
 			!this.deckMode && !this.sticky && !this.isDateLayout() && !this.isCanvasLayout() && !this.isWholeNoteLayout();
 		const coverage = applies ? levelCoverage(lines, this.headingLevel) : null;
 		const key = `${this.filePath}:${this.headingLevel}`;
