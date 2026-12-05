@@ -49,6 +49,7 @@ import { GROUP_BY_ICONS, DECK_SORT_ICONS, LAYOUT_ICONS, DECK_BACKGROUND_KEY,
 	CARD_COLORS,
 	DEFAULT_SETTINGS,
 	resolveViewSettings,
+	type FeedFutureLimit,
 } from "./settings";
 import { levelCoverage,
 	Section,
@@ -255,6 +256,7 @@ import { SavedLayoutChangesModal, ConfirmActionModal,
 	PickDateModal,
 	CalendarFeedModal,
 	FeedUpdateAllModal,
+	FeedFutureModal,
 	type FeedCreateScope,
 	PlannerMissingDayModal,
 	DocumentSetupModal,
@@ -567,6 +569,9 @@ export class SectionCardsView extends ItemView {
 	/** Links canvas zoom factor, persisted per note like the other canvases'. */
 	private linksZoom = 1;
 	private zoomLabelEl: HTMLElement | null = null;
+	/** "Calendar auto-update", at the view's bottom-left while this note's feed updates
+	 * itself when the note opens; a click runs that update now. */
+	private feedIndicatorEl: HTMLButtonElement | null = null;
 	/** Which note's placements are loaded; reloading on every refresh caused revert races. */
 	private placementsLoadedFor: string | null = null;
 	/** Which note has already had its today-card jump, so later refreshes don't re-scroll. */
@@ -800,6 +805,14 @@ export class SectionCardsView extends ItemView {
 		this.calendarRange = resolved.calendarRange ?? "month";
 		this.calendarAnchor = null; // another note, another span: the anchor is re-picked
 		this.heatAnchor = null;
+	}
+
+	/** Take up the note's remembered view again and show it — after an undo or redo
+	 * put an earlier one back. */
+	async reloadStoredView(): Promise<void> {
+		this.applyStoredView();
+		this.invalidateCards();
+		await this.syncView();
 	}
 
 	/** The current view as one ViewSettings value — the shape everything persists.
@@ -1323,6 +1336,15 @@ export class SectionCardsView extends ItemView {
 		this.canvasExtentEl = this.gridEl.createDiv({ cls: "section-cards-canvas-extent" });
 		this.trayEl = this.contentEl.createDiv({ cls: "section-cards-tray" });
 
+		// The calendar auto-update indicator sits on the leaf, outside the scrolling
+		// content, so it stays at the pane's bottom-left however far the cards scroll.
+		this.feedIndicatorEl?.remove();
+		this.feedIndicatorEl = this.containerEl.createEl("button", { cls: "sfsc-feed-indicator" });
+		fastIcon(this.feedIndicatorEl.createSpan({ cls: "sfsc-feed-indicator-icon" }), "refresh-cw");
+		this.feedIndicatorEl.createSpan({ text: "Calendar auto-update" });
+		this.feedIndicatorEl.addEventListener("click", () => void this.runFeedAutoUpdate());
+		this.syncFeedIndicator();
+
 		// Zoom controls, pinned to the canvas pane's bottom-left (Custom Grid only).
 		const zoomBar = this.contentEl.createDiv({ cls: "section-cards-zoom" });
 		const zoomOut = zoomBar.createEl("button", { text: "−" });
@@ -1605,7 +1627,8 @@ export class SectionCardsView extends ItemView {
 			this.startEditing(hit.el, file, hit.section);
 			return false;
 		});
-		// Ctrl/⌘+Z, Ctrl/⌘+Shift+Z: undo / redo the last card change to this note. While
+		// Ctrl/⌘+Z, Ctrl/⌘+Shift+Z: undo / redo the last change to this note made from
+		// the cards — to its text, or to its view (layout, level, colors, pins). While
 		// a card editor or a field has the keys, they pass through to it.
 		for (const redo of [false, true]) {
 			this.scope.register(redo ? ["Mod", "Shift"] : ["Mod"], "Z", (evt) => {
@@ -1905,6 +1928,8 @@ export class SectionCardsView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.feedIndicatorEl?.remove(); // it lives on the leaf, outside the content
+		this.feedIndicatorEl = null;
 		this.removeDropBar(); // it lives on the document, outside the view
 		this.imageLightboxClose?.(); // its Escape listener lives on the document
 		this.heatPreviewClose?.(); // the hover preview floats on the document body
@@ -4167,9 +4192,27 @@ export class SectionCardsView extends ItemView {
 
 	/** A day's ↗ in its top corner, shown on hover: open the note at the day's heading.
 	 * The week and day ranges hide the card's title bar (and with it the hover strip's
-	 * own ↗); the month's strip stands aside for this one. Built once per card. */
+	 * own ↗); the month's strip stands aside for this one. Beside it, on the Week and
+	 * 2 weeks ranges, a magnifier makes the card big — the strip's own, as on the Grid,
+	 * is hidden with the title bar there. Built once per card. */
 	private ensureCalendarOpenButton(entry: CardEntry, file: TFile): void {
 		if (entry.el.querySelector(":scope > .sc-cal-open")) return;
+		// The way back from a big card: an X in its top corner (Esc works too).
+		const close = entry.el.createEl("button", { cls: "sc-cal-close" });
+		fastIcon(close, "x");
+		close.setAttr("aria-label", "Close the big card (Esc)");
+		close.addEventListener("click", (evt) => {
+			evt.stopPropagation();
+			if (entry.el.hasClass("is-maximized")) this.toggleMaximized(entry.el);
+		});
+		const zoom = entry.el.createEl("button", { cls: "sc-cal-zoom" });
+		fastIcon(zoom, "zoom-in");
+		zoom.setAttr("aria-label", "Make this card big");
+		zoom.addEventListener("click", (evt) => {
+			evt.stopPropagation();
+			zoom.blur();
+			this.toggleMaximized(entry.el);
+		});
 		const btn = entry.el.createEl("button", { cls: "sc-cal-open" });
 		fastIcon(btn, "external-link");
 		btn.setAttr("aria-label", "Open this day in the note");
@@ -5635,6 +5678,48 @@ export class SectionCardsView extends ItemView {
 
 	// ---------- calendar feed ----------
 
+	/** Whether this note's feed updates itself when the note opens: it has a feed, and
+	 * a setting asks for today's card, or every new event, to be brought in. */
+	private feedAutoOn(): boolean {
+		const { feedAutoUpdate, feedAutoAdd } = this.plugin.settings;
+		return (feedAutoUpdate || feedAutoAdd) && !this.deckMode && !this.sticky && !!this.plugin.getCalendarFeed(this.filePath);
+	}
+
+	/** Show the indicator while the note auto-updates, saying what a click does; on the
+	 * canvas layouts it sits above the zoom controls, which have the same corner. */
+	private syncFeedIndicator(): void {
+		const el = this.feedIndicatorEl;
+		if (!el) return;
+		const on = this.feedAutoOn();
+		el.toggle(on);
+		if (!on) return;
+		el.toggleClass("is-above-zoom", this.layout === "custom" || this.layout === "images" || this.layout === "links");
+		const { feedAutoAdd, feedFutureLimit } = this.plugin.settings;
+		const reach = { year: "to the end of this calendar year", days: "365 days ahead", range: "over your date range" }[feedFutureLimit];
+		el.setAttr(
+			"aria-label",
+			feedAutoAdd
+				? `This note adds new calendar events when it opens. Click to add them now, ${reach}.`
+				: "This note updates today's card from the calendar when it opens. Click to update it now.",
+		);
+	}
+
+	/** The indicator's click: the update the note's opening makes, now — a fresh read of
+	 * the feed, as far as was last chosen, without asking, and saying what it did. */
+	private async runFeedAutoUpdate(): Promise<void> {
+		const el = this.feedIndicatorEl;
+		if (!el || el.disabled) return;
+		el.disabled = true;
+		el.addClass("is-busy");
+		try {
+			if (this.plugin.settings.feedAutoAdd) await this.addFutureFromFeed(false, false);
+			else await this.updateTodayFromFeed(true, false);
+		} finally {
+			el.disabled = false;
+			el.removeClass("is-busy");
+		}
+	}
+
 	/** The day a card's calendar-feed update would fill: its ISO date, when this note has
 	 * a feed and the card's title names a day. Null hides the menu items. */
 	private feedDayOf(section: Section): string | null {
@@ -5645,14 +5730,67 @@ export class SectionCardsView extends ItemView {
 	/** "Update from calendar feed" on a menu, when the card can take it. Says whether it
 	 * added the item, so a caller can follow it with a separator. */
 	private addFeedItem(menu: Menu, section: Section, title = "Update from calendar feed"): boolean {
-		if (!this.feedDayOf(section)) return false;
-		menu.addItem((item) =>
-			item
-				.setTitle(title)
-				.setIcon("refresh-cw")
-				.onClick(() => void this.updateDayFromFeed(section)),
-		);
+		if (!this.plugin.getCalendarFeed(this.filePath)) return false;
+		if (this.feedDayOf(section)) {
+			menu.addItem((item) =>
+				SectionCardsView.menuTip(
+					item
+						.setTitle(title)
+						.setIcon("refresh-cw")
+						.onClick(() => void this.updateDayFromFeed(section)),
+					"Replace this day's calendar lines with the events the calendar has for it now",
+				),
+			);
+		}
+		this.addFeedEventsItems(menu);
 		return true;
+	}
+
+	/**
+	 * "Add calendar events" on a card's or a line's menu, in any note with a feed — the
+	 * note-wide updates, whichever card was clicked: today's events into today's card,
+	 * every event from today on, or a refresh of the days already holding the feed's
+	 * lines. A submenu (flat under a heading where submenus don't exist).
+	 */
+	private addFeedEventsItems(menu: Menu): void {
+		const addOptions = (target: Menu) => {
+			target.addItem((item) =>
+				SectionCardsView.menuTip(
+					item
+						.setTitle("Add today's events")
+						.setIcon("calendar-check")
+						.onClick(() => void this.updateTodayFromFeed()),
+					"Put today's events in today's card, making the card if the note has none",
+				),
+			);
+			target.addItem((item) =>
+				SectionCardsView.menuTip(
+					item
+						.setTitle("Add all future events")
+						.setIcon("calendar-plus")
+						.onClick(() => void this.addFutureFromFeed()),
+					"Update the dated cards ahead and make a card for each day with events — asks how far to go",
+				),
+			);
+			target.addItem((item) =>
+				SectionCardsView.menuTip(
+					item
+						.setTitle("Update existing events")
+						.setIcon("refresh-cw")
+						.onClick(() => void this.updateExistingFromFeed()),
+					"Bring every dated card in the note up to date with the calendar; makes no new cards",
+				),
+			);
+		};
+		if (!SectionCardsView.submenuSupported()) {
+			SectionCardsView.addMenuHeading(menu, "Add calendar events");
+			addOptions(menu);
+			return;
+		}
+		menu.addItem((item) => {
+			SectionCardsView.menuTip(item.setTitle("Add calendar events").setIcon("calendar-plus"), "Bring events from this note's calendar feed into its day cards");
+			addOptions((item as MenuItem & { setSubmenu: () => Menu }).setSubmenu());
+		});
 	}
 
 	/**
@@ -5795,34 +5933,213 @@ export class SectionCardsView extends ItemView {
 				{ value: "all", label: "All — to a year from today", count: missing.all.length },
 			],
 			(scope) => {
-				void (async () => {
-					const marker = this.flipMarker();
-					const placement = this.plugin.settings.feedPlacement;
-					const updated = targets.length
-						? await syncFeedIntoSections(this.app, file, this.headingLevel, targets, heading, marker, placement)
-						: { changed: 0, missing: 0 };
-					// New cards: the note's heading format and template, that day's events in.
-					const items: { headingRaw: string; bodyLines: string[] }[] = [];
-					for (const iso of missing[scope]) {
-						const title = mo(iso, "YYYY-MM-DD").format(format);
-						const template = await this.plugin.loadTemplateBody(file.path, title);
-						const body = template?.trim() ? template.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "").split(/\r?\n/) : [];
-						const filled = mergeFeedLines(body, this.headingLevel, heading, lineFor(iso), marker, placement) ?? body;
-						items.push({ headingRaw: `${"#".repeat(this.headingLevel)} ${title}`, bodyLines: filled });
-					}
-					const created = items.length
-						? await insertSections(this.app, file, items, this.plugin.settings.newCardPlacement, this.plugin.titleKey(file.path))
-						: 0;
-					if (updated.changed || created) await this.refresh();
-					const parts = [
-						updated.changed ? `updated ${plural(updated.changed, "card")}` : "",
-						created ? `made ${plural(created, "new card")}` : "",
-					].filter(Boolean);
-					const lost = updated.missing ? ` ${plural(updated.missing, "card")} couldn't be found — the file changed while updating.` : "";
-					new Notice(parts.length ? `Calendar: ${parts.join(" and ")}.${lost}` : `Every day already matches the calendar.${lost}`);
-				})();
+				void this.writeFeedDays(file, targets, missing[scope], lineFor);
 			},
 		).open();
+	}
+
+	/**
+	 * The write behind the note-wide updates: the given cards get their days' lines in
+	 * one write, and the given days without a card get one each in another — the note's
+	 * heading format and template, that day's events in. Says what it did.
+	 */
+	private async writeFeedDays(
+		file: TFile,
+		targets: { section: Section; lines: string[] }[],
+		createIsos: string[],
+		lineFor: (iso: string) => string[],
+		quiet = false,
+	): Promise<void> {
+		const format = this.cardFormat();
+		const heading = this.plugin.settings.feedHeading.trim() || "Calendar";
+		const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+		const marker = this.flipMarker();
+		const placement = this.plugin.settings.feedPlacement;
+		const updated = targets.length
+			? await syncFeedIntoSections(this.app, file, this.headingLevel, targets, heading, marker, placement)
+			: { changed: 0, missing: 0 };
+		const items: { headingRaw: string; bodyLines: string[] }[] = [];
+		for (const iso of createIsos) {
+			const title = mo(iso, "YYYY-MM-DD").format(format);
+			const template = await this.plugin.loadTemplateBody(file.path, title);
+			const body = template?.trim() ? template.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "").split(/\r?\n/) : [];
+			const filled = mergeFeedLines(body, this.headingLevel, heading, lineFor(iso), marker, placement) ?? body;
+			items.push({ headingRaw: `${"#".repeat(this.headingLevel)} ${title}`, bodyLines: filled });
+		}
+		const created = items.length
+			? await insertSections(this.app, file, items, this.plugin.settings.newCardPlacement, this.plugin.titleKey(file.path))
+			: 0;
+		if (updated.changed || created) await this.refresh();
+		const parts = [
+			updated.changed ? `updated ${plural(updated.changed, "card")}` : "",
+			created ? `made ${plural(created, "new card")}` : "",
+		].filter(Boolean);
+		const lost = updated.missing ? ` ${plural(updated.missing, "card")} couldn't be found — the file changed while updating.` : "";
+		// The update a note's opening makes speaks only when it changed something.
+		if (quiet && !parts.length) return;
+		new Notice(parts.length ? `Calendar: ${parts.join(" and ")}.${lost}` : `Every day already matches the calendar.${lost}`);
+	}
+
+	/** The note's dated cards, each with its ISO day — at the level the days are on.
+	 * `asShown` reads the cards as they stand, without moving to the days' level. */
+	private async datedCards(asShown = false): Promise<{ section: Section; iso: string }[]> {
+		if (!asShown) {
+			// Cards at a level without dates would be the wrong ones to fill: follow the days.
+			this.followDateLevel();
+			await this.refresh();
+		}
+		const format = this.cardFormat();
+		const detect = this.plugin.settings.dateDetectFormat;
+		return this.cardEntries
+			.map((entry) => ({ section: entry.holder.section, iso: entry.holder.section.unfiled ? null : titleToIso(entry.holder.section.title, format, detect) }))
+			.filter((d): d is { section: Section; iso: string } => d.iso !== null);
+	}
+
+	/**
+	 * Every event from today on: the dated cards from today forward are updated, and
+	 * each later day with events but no card gets one — to the end of this calendar year,
+	 * 365 days from today, or over a range of dates of the user's (repeating events with
+	 * no end go on forever), which it asks.
+	 * `quiet` — the update when a note opens, when the setting asks for it — doesn't ask
+	 * (it goes as far as was last chosen), reports only what it changed, and leaves a note alone whose days are at another
+	 * heading level than the one on show. `ask` false without `quiet` — the indicator's
+	 * click — goes as far as was last chosen too, but reads the feed afresh and says
+	 * what it did either way.
+	 */
+	async addFutureFromFeed(quiet = false, ask = !quiet): Promise<void> {
+		const file = this.getFile();
+		const url = this.plugin.getCalendarFeed(this.filePath);
+		if (!file || !url) {
+			if (!quiet) this.promptCalendarFeed();
+			return;
+		}
+		if (quiet) {
+			const counts = dateHeadingCounts(this.noteLines, this.cardFormat(), this.plugin.settings.dateDetectFormat);
+			const dateLevel = bestDateLevel(counts);
+			if (dateLevel !== null && dateLevel !== this.headingLevel && counts[this.headingLevel] === 0) return;
+		}
+		const today = mo().format("YYYY-MM-DD");
+		const dated = await this.datedCards(quiet);
+		// How far: from today to the end of this calendar year or 365 days on, or a range
+		// of the user's — a first and a last day, which may begin before today. Each span
+		// is its first day and the day after its last. A range is kept to five years; an
+		// unreadable one falls back to the 365 days.
+		const isDay = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso);
+		const rangeOk = (start: string, end: string) => isDay(start) && isDay(end) && end >= start && end < shiftIso(start, 365 * 5);
+		const spanOf = (limit: FeedFutureLimit, start: string, end: string): [string, string] => {
+			if (limit === "year") return [today, `${Number(today.slice(0, 4)) + 1}-01-01`];
+			if (limit === "range" && rangeOk(start, end)) return [start, shiftIso(end, 1)];
+			return [today, shiftIso(today, 365)];
+		};
+		let feed: Awaited<ReturnType<typeof this.plugin.fetchFeedParsed>>;
+		try {
+			feed = await this.plugin.fetchFeedParsed(url, !quiet);
+		} catch (err) {
+			new Notice(`Couldn't update from the calendar feed: ${err instanceof Error ? err.message : String(err)}.`);
+			return;
+		}
+		const asTask = this.plugin.settings.feedAsTasks;
+		const have = new Set(dated.map((d) => d.iso));
+		// Within a span: the cards to update, and the days with events but no card. The
+		// feed is read again for each span asked about (a few milliseconds).
+		const plans = new Map<string, { targets: { section: Section; lines: string[] }[]; missing: string[]; lineFor: (iso: string) => string[] }>();
+		const within = ([from, end]: [string, string]) => {
+			let plan = plans.get(`${from}|${end}`);
+			if (!plan) {
+				const days = daysBetween(from, end);
+				let byDay = new Map<string, ReturnType<typeof feedDayEvents>>();
+				try {
+					byDay = feedEventsByDays(feed, days);
+				} catch (err) {
+					console.error("Single File Section Cards: couldn't read the calendar feed's days", err);
+				}
+				const lineFor = (iso: string) => (byDay.get(iso) ?? []).map((e) => feedEventLine(e, asTask));
+				plan = {
+					targets: dated.filter((d) => d.iso >= from && d.iso < end).map((d) => ({ section: d.section, lines: lineFor(d.iso) })),
+					missing: days.filter((iso) => !have.has(iso) && (byDay.get(iso)?.length ?? 0) > 0),
+					lineFor,
+				};
+				plans.set(`${from}|${end}`, plan);
+			}
+			return plan;
+		};
+		const settings = this.plugin.settings;
+		if (!ask) {
+			const { targets, missing, lineFor } = within(spanOf(settings.feedFutureLimit, settings.feedFutureStart, settings.feedFutureEnd));
+			await this.writeFeedDays(file, targets, missing, lineFor, quiet);
+			return;
+		}
+		const format = this.cardFormat();
+		const lastDay = (limit: FeedFutureLimit) => mo(shiftIso(spanOf(limit, "", "")[1], -1), "YYYY-MM-DD").format(format);
+		// A remembered range that is over starts again: today to the year's end.
+		const remembered = rangeOk(settings.feedFutureStart, settings.feedFutureEnd) && settings.feedFutureEnd >= today;
+		new FeedFutureModal(
+			this.app,
+			`The calendar's events go into “${file.basename}”: its dated cards in that time are updated, and each day with events but no card gets one — the note's heading format and card template, with that day's events in.`,
+			[
+				{ value: "year", label: `This calendar year — to ${lastDay("year")}` },
+				{ value: "days", label: `365 days — to ${lastDay("days")}` },
+				{ value: "range", label: "A range of dates…" },
+			],
+			settings.feedFutureLimit,
+			remembered
+				? { start: settings.feedFutureStart, end: settings.feedFutureEnd }
+				: { start: today, end: shiftIso(spanOf("year", "", "")[1], -1) },
+			rangeOk,
+			(limit, start, end) => {
+				const plan = within(spanOf(limit, start, end));
+				return { update: plan.targets.length, create: plan.missing.length };
+			},
+			(limit, start, end) => {
+				// The choice is remembered: the next ask starts on it, and the update a note's
+				// opening makes (when the setting asks for one) goes as far.
+				const moved = limit === "range" && (settings.feedFutureStart !== start || settings.feedFutureEnd !== end);
+				if (settings.feedFutureLimit !== limit || moved) {
+					settings.feedFutureLimit = limit;
+					if (limit === "range") {
+						settings.feedFutureStart = start;
+						settings.feedFutureEnd = end;
+					}
+					void this.plugin.saveSettings();
+					this.syncFeedIndicator();
+				}
+				const plan = within(spanOf(limit, start, end));
+				void this.writeFeedDays(file, plan.targets, plan.missing, plan.lineFor);
+			},
+		).open();
+	}
+
+	/**
+	 * Every dated card in the note brought up to date, past days included: each gets
+	 * its day's events — moved, added, and cancelled ones follow. No card is made.
+	 */
+	async updateExistingFromFeed(): Promise<void> {
+		const file = this.getFile();
+		const url = this.plugin.getCalendarFeed(this.filePath);
+		if (!file || !url) {
+			this.promptCalendarFeed();
+			return;
+		}
+		const dated = await this.datedCards();
+		if (!dated.length) {
+			new Notice(`“${file.basename}” has no dated cards yet — add today's or all future events first.`);
+			return;
+		}
+		let byDay: Map<string, ReturnType<typeof feedDayEvents>>;
+		try {
+			byDay = feedEventsByDays(await this.plugin.fetchFeedParsed(url, true), dated.map((d) => d.iso));
+		} catch (err) {
+			new Notice(`Couldn't update from the calendar feed: ${err instanceof Error ? err.message : String(err)}.`);
+			return;
+		}
+		const asTask = this.plugin.settings.feedAsTasks;
+		const lineFor = (iso: string) => (byDay.get(iso) ?? []).map((e) => feedEventLine(e, asTask));
+		await this.writeFeedDays(
+			file,
+			dated.map((d) => ({ section: d.section, lines: lineFor(d.iso) })),
+			[],
+			lineFor,
+		);
 	}
 
 	/** Set, test, or remove this note's calendar feed address. */
@@ -5834,15 +6151,35 @@ export class SectionCardsView extends ItemView {
 			const today = feedDayEvents(text, mo().format("YYYY-MM-DD")).length;
 			return `It works${name ? `: “${name}”` : ""} — ${today} event${today === 1 ? "" : "s"} today.`;
 		};
-		new CalendarFeedModal(this.app, note, this.plugin.getCalendarFeed(this.filePath), test, (url) => {
-			void this.plugin.setCalendarFeed(this.filePath, url, this.viewSettings()).then(() => {
-				new Notice(
-					url
-						? "Calendar feed saved. Right-click a day's card (or a line in it) and choose Update from calendar feed."
-						: "Calendar feed removed from this note.",
-				);
-			});
-		}).open();
+		// The feeds other notes follow (notes still in the vault), one entry per address,
+		// offered to pick from; this note's own isn't among them.
+		const current = this.plugin.getCalendarFeed(this.filePath);
+		const byUrl = new Map<string, string[]>();
+		for (const [path, settings] of Object.entries(this.plugin.settings.perFile ?? {})) {
+			const url = settings.calendarFeed?.trim();
+			const other = url && path !== this.filePath && url !== current ? this.app.vault.getFileByPath(path) : null;
+			if (!url || !other) continue;
+			byUrl.set(url, [...(byUrl.get(url) ?? []), other.basename]);
+		}
+		const others = [...byUrl].map(([url, notes]) => ({ url, notes: notes.sort((a, b) => a.localeCompare(b)) }));
+		others.sort((a, b) => a.notes[0].localeCompare(b.notes[0]));
+		new CalendarFeedModal(
+			this.app,
+			note,
+			current,
+			test,
+			(url) => {
+				void this.plugin.setCalendarFeed(this.filePath, url, this.viewSettings()).then(() => {
+					this.syncFeedIndicator();
+					new Notice(
+						url
+							? "Calendar feed saved. Right-click a day's card (or a line in it) and choose Update from calendar feed."
+							: "Calendar feed removed from this note.",
+					);
+				});
+			},
+			others,
+		).open();
 	}
 
 	/** Scroll the card whose heading is the picked ISO date into view, like the today jump. */
@@ -6180,6 +6517,16 @@ export class SectionCardsView extends ItemView {
 				.setTitle(createFragment((frag) => frag.createSpan({ cls: "sfsc-menu-heading", text })))
 				.setDisabled(true),
 		);
+	}
+
+	/** A menu item's tooltip: what it does, on hover. MenuItem has no tooltip of its own;
+	 * Obsidian shows one for any element with an aria-label, so the item's row gets it
+	 * (to the side, clear of the items above and below). Returns the item, for chaining. */
+	private static menuTip(item: MenuItem, text: string): MenuItem {
+		const dom = (item as MenuItem & { dom?: HTMLElement }).dom;
+		dom?.setAttr("aria-label", text);
+		dom?.setAttr("data-tooltip-position", "right");
+		return item;
 	}
 
 	/** Hover-open submenus keep the menus short, but setSubmenu is an undocumented
@@ -7427,17 +7774,21 @@ export class SectionCardsView extends ItemView {
 		this.observeCards();
 		if (deferred.length) this.scheduleDeferredRenders(deferred, gen);
 
+		this.syncFeedIndicator();
 		// Calendar feed, when asked to: the first render of a note with a feed brings
 		// today's card up to date — once per note per session, since the write re-renders.
-		// Only a card that exists: opening a note never makes one.
+		// Only a card that exists: opening a note never makes one, unless the setting to
+		// add new events is on — then every day from today on is filled, cards made.
 		if (
-			this.plugin.settings.feedAutoUpdate &&
+			(this.plugin.settings.feedAutoUpdate || this.plugin.settings.feedAutoAdd) &&
+			!this.deckMode &&
 			!this.sticky &&
 			!this.plugin.feedAutoUpdated.has(file.path) &&
 			this.plugin.getCalendarFeed(file.path)
 		) {
 			this.plugin.feedAutoUpdated.add(file.path);
-			void this.updateTodayFromFeed(false, true);
+			if (this.plugin.settings.feedAutoAdd) void this.addFutureFromFeed(true);
+			else void this.updateTodayFromFeed(false, true);
 		}
 
 		// A note's first render in this view brings today's card into view, and so does

@@ -36,8 +36,16 @@ export async function processNote(app: App, file: TFile, label: string, fn: (dat
 
 export interface NoteChange {
 	label: string;
+	/** A note-text change: the note's text. A view change: the note's remembered view
+	 * (its per-note settings) as JSON. */
 	before: string;
 	after: string;
+	/** "view": a change to how the note shows as cards — layout, level, colors, pins,
+	 * placements — not to its text. Unset: a change to the note's text. */
+	kind?: "view";
+	/** Changes that were one action — a card renamed and its color re-keyed with it —
+	 * share a group, and are undone and redone together. */
+	group?: number;
 	key?: string;
 	/** When it was recorded (ms), for merging a key's writes. */
 	at: number;
@@ -45,6 +53,13 @@ export interface NoteChange {
 
 /** How long apart two writes with the same key can be and still merge. */
 export const MERGE_WINDOW_MS = 60_000;
+
+/** The same for view changes: a slider dragged or a zoom stepped is one change, but
+ * two deliberate clicks a moment apart are two. */
+export const VIEW_MERGE_WINDOW_MS = 800;
+
+/** A text change and a view change this close together were one action. */
+export const LINK_WINDOW_MS = 500;
 
 /** Per-note undo and redo stacks, bounded in steps and in total text kept. */
 export class NoteHistory {
@@ -56,15 +71,31 @@ export class NoteHistory {
 		readonly maxChars = 20_000_000,
 	) {}
 
+	private groups = 0;
+
 	record(path: string, before: string, after: string, label: string, key?: string, now = Date.now()): void {
+		this.push(path, before, after, label, key, now, undefined);
+	}
+
+	/** Record a change to the note's remembered view: `before` and `after` are its
+	 * per-note settings as JSON. Stacked with the note's text changes, in order. */
+	recordView(path: string, before: string, after: string, label: string, key?: string, now = Date.now()): void {
+		this.push(path, before, after, label, key, now, "view");
+	}
+
+	private push(path: string, before: string, after: string, label: string, key: string | undefined, now: number, kind: "view" | undefined): void {
 		const stack = this.undos.get(path) ?? [];
 		const top = stack[stack.length - 1];
-		if (key && top && top.key === key && top.after === before && now - top.at < MERGE_WINDOW_MS) {
+		const window = kind === "view" ? VIEW_MERGE_WINDOW_MS : MERGE_WINDOW_MS;
+		if (key && top && top.kind === kind && top.key === key && top.after === before && now - top.at < window) {
 			top.after = after;
 			top.at = now;
 			if (top.after === top.before) stack.pop();
 		} else {
-			stack.push({ label, before, after, key, at: now });
+			// A text change and a view change a moment apart are one action's two halves.
+			let group: number | undefined;
+			if (top && top.kind !== kind && now - top.at < LINK_WINDOW_MS) group = top.group ??= ++this.groups;
+			stack.push({ label, before, after, key, at: now, kind, group });
 		}
 		this.undos.set(path, stack);
 		this.redos.delete(path);
@@ -146,4 +177,37 @@ export class NoteHistory {
 			if (old) total -= old.before.length + old.after.length;
 		}
 	}
+}
+
+/** The top-level settings that differ between two of a note's remembered views (JSON). */
+export function changedViewKeys(before: string, after: string): string[] {
+	const a = (JSON.parse(before) ?? {}) as Record<string, unknown>;
+	const b = (JSON.parse(after) ?? {}) as Record<string, unknown>;
+	return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key])).sort();
+}
+
+/** What the Undo item calls a view change, from the settings it touched. */
+const VIEW_LABELS: [RegExp, string][] = [
+	[/^layout$/, "Layout change"],
+	[/^calendarRange$/, "Calendar range change"],
+	[/^headingLevel$|^levels$/, "Card level change"],
+	[/^sortOrder$/, "Sort order change"],
+	[/^(hierarchy|sections)$/, "View mode change"],
+	[/^(starredOnly|taskFilter|hideFutureDates|hidePastDates)$/, "Filter change"],
+	[/^groupBy$/, "Grouping change"],
+	[/^(customGrid|imagesGrid|linksGrid|planner)$/, "Card placement"],
+	[/^(savedLayouts|activeSavedLayout)$/, "Saved layout change"],
+	[/Zoom$/, "Zoom change"],
+	[/^pinned$/, "Pin change"],
+	[/^colors$/, "Color change"],
+	[/^flipped$/, "Card flip"],
+	[/^collapsed$/, "Collapse change"],
+	[/^background/, "Background change"],
+	[/^hiddenLayouts$/, "Layout list change"],
+	[/^calendarFeed$/, "Calendar feed change"],
+];
+
+export function viewChangeLabel(keys: string[]): string {
+	for (const [pattern, label] of VIEW_LABELS) if (keys.some((key) => pattern.test(key))) return label;
+	return "View change";
 }

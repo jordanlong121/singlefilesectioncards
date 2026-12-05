@@ -55,6 +55,10 @@ export type SortOrder = "doc" | "asc" | "desc" | "count-asc" | "count-desc";
 /** Where a newly created section is inserted into the file. */
 export type Placement = "top" | "logical" | "bottom";
 
+/** How far ahead future calendar events are added: to the end of this calendar year,
+ * 365 days from today, or over a range of dates (feedFutureStart to feedFutureEnd). */
+export type FeedFutureLimit = "year" | "days" | "range";
+
 /**
  * How cards are arranged.
  * - grid: masonry columns
@@ -300,6 +304,16 @@ export interface SectionCardsSettings {
 	feedAsTasks: boolean;
 	/** Calendar feeds: update today's card from the note's feed when the note opens. */
 	feedAutoUpdate: boolean;
+	/** Calendar feeds: when the note opens, fill every day from today on from its feed,
+	 * making cards for the days with events that have none. */
+	feedAutoAdd: boolean;
+	/** Calendar feeds: how far ahead "add all future events" goes — the last choice made
+	 * in its dialog, and what the automatic update uses. */
+	feedFutureLimit: FeedFutureLimit;
+	/** Calendar feeds: the range's first and last day (ISO days) when the limit is
+	 * "range". Empty or unreadable: 365 days from today instead. */
+	feedFutureStart: string;
+	feedFutureEnd: string;
 	/** Extra date-detection pattern: a moment format, optionally wrapped in `*`
 	 * wildcards standing for text before/after the date. Empty = built-ins only. */
 	dateDetectFormat: string;
@@ -625,6 +639,10 @@ export const DEFAULT_SETTINGS: SectionCardsSettings = {
 	feedPlacement: "bottom",
 	feedAsTasks: false,
 	feedAutoUpdate: false,
+	feedAutoAdd: false,
+	feedFutureLimit: "days",
+	feedFutureStart: "",
+	feedFutureEnd: "",
 	dateDetectFormat: "",
 	editorMode: "live",
 	saveOnLeave: true,

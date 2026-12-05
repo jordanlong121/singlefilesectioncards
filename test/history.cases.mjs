@@ -1,6 +1,6 @@
 // Undo and redo of the cards' writes (src/history.ts): what gets recorded, merged,
 // refused, and kept across a rename — and the block key line drags compare with.
-import { NoteHistory, MERGE_WINDOW_MS, setNoteRecorder, processNote, insertSection, insertSectionWithBlock, deleteSection, parseCards, SectionCardsView } from "./.tmp/main.js";
+import { NoteHistory, changedViewKeys, viewChangeLabel, MERGE_WINDOW_MS, setNoteRecorder, processNote, insertSection, insertSectionWithBlock, deleteSection, parseCards, SectionCardsView } from "./.tmp/main.js";
 import { t, ta } from "./harness.mjs";
 import assert from "assert";
 
@@ -116,4 +116,47 @@ ta("calendar: a line dropped on an empty day starts the day's card with the line
   const thu = parseCards(state.text.split("\n"), 3).find((s) => s.title.startsWith("2026-10-08"));
   assert.equal(await insertSectionWithBlock(app, file, "### 2026-10-10, Saturday", "bottom", undefined, thu, 0, "stale", ""), false);
   assert.equal(state.text, before);
+});
+
+t("history: view changes stack with text changes, merge only briefly, and name what changed", () => {
+  const h = new NoteHistory();
+  const v = (o) => JSON.stringify(o);
+  h.record("n.md", "a", "b", "Move card", undefined, 1000);
+  h.recordView("n.md", v({ layout: "grid" }), v({ layout: "calendar" }), "Layout change", "view:layout", 5000);
+  assert.equal(h.peekUndo("n.md").kind, "view");
+  assert.equal(h.peekUndo("n.md").group, undefined, "seconds apart: two actions");
+  assert.equal(h.undo("n.md", v({ layout: "calendar" })).text, v({ layout: "grid" }));
+  assert.equal(h.undo("n.md", "b").text, "a");
+  assert.equal(h.redo("n.md", "a").text, "b");
+  assert.equal(h.redo("n.md", v({ layout: "grid" })).text, v({ layout: "calendar" }));
+  // A zoom stepped twice quickly is one change; a second later, another.
+  const z = new NoteHistory();
+  z.recordView("n.md", v({ customZoom: 1 }), v({ customZoom: 1.1 }), "Zoom change", "view:customZoom", 1000);
+  z.recordView("n.md", v({ customZoom: 1.1 }), v({ customZoom: 1.2 }), "Zoom change", "view:customZoom", 1300);
+  z.recordView("n.md", v({ customZoom: 1.2 }), v({ customZoom: 1.3 }), "Zoom change", "view:customZoom", 3000);
+  assert.equal(z.undo("n.md", v({ customZoom: 1.3 })).text, v({ customZoom: 1.2 }));
+  assert.equal(z.undo("n.md", v({ customZoom: 1.2 })).text, v({ customZoom: 1 }));
+  assert.deepEqual(changedViewKeys(v({ layout: "grid", pinned: ["a"] }), v({ pinned: ["a"], layout: "grid" })), [], "key order isn't a change");
+  assert.deepEqual(changedViewKeys(v({ layout: "grid", pinned: ["a"] }), v({ layout: "grid", pinned: [], colors: { x: "red" } })), ["colors", "pinned"]);
+  assert.equal(viewChangeLabel(["colors", "pinned"]), "Pin change");
+  assert.equal(viewChangeLabel(["layout", "headingLevel"]), "Layout change");
+  assert.equal(viewChangeLabel(["tableWrap"]), "View change");
+});
+
+t("history: a text change and a view change a moment apart share a group, either way round", () => {
+  const h = new NoteHistory();
+  h.record("n.md", "a", "b", "Rename card", undefined, 1000);
+  h.recordView("n.md", "{\"colors\":{\"A\":\"red\"}}", "{\"colors\":{\"B\":\"red\"}}", "Color change", "view:colors", 1100);
+  h.record("n.md", "b", "c", "Move card", undefined, 9000);
+  const [move, color] = [h.peekUndo("n.md"), null];
+  assert.equal(move.group, undefined);
+  h.undo("n.md", "c");
+  const view = h.peekUndo("n.md");
+  assert.equal(view.kind, "view");
+  assert.ok(view.group !== undefined);
+  h.undo("n.md", "{\"colors\":{\"B\":\"red\"}}");
+  assert.equal(h.peekUndo("n.md").group, view.group, "the rename is the same action");
+  h.undo("n.md", "b");
+  assert.equal(h.peekRedo("n.md").group, view.group, "and they redo together");
+  void color;
 });

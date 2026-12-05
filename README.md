@@ -247,6 +247,8 @@ walk past the note's dated days too: that's how a day the note has never mention
 card.
 
 Hover a day and an ↗ appears in its top corner: it opens the note at that day's heading.
+On the Week and 2 weeks ranges a magnifier sits beside it and makes the day's card big, like the
+action strip's on the Grid; the **✕** in the big card's top corner (or `Esc`) brings it back.
 
 ### Dashboard
 
@@ -367,9 +369,16 @@ with a back side (Card Flip), or one already holding an H6 heading, can't be nes
 Every change the cards make to a note can be taken back: moving, nesting, merging, renaming,
 creating, or deleting cards; editing a card (one step per edit, however often it saves); dragging,
 starring, or deleting lines; ticking tasks; calendar feed updates. Press `Ctrl/⌘+Z` in the cards
-view (or ☰ → *Undo …*, or the *Undo the last card change* command) to step back, and
+view (or ☰ → *Undo …*, or the *Undo the last card or view change* command) to step back, and
 `Ctrl/⌘+Shift+Z` to redo. The delete and nest notices carry an Undo button too. Each note keeps
 its own history, about 30 steps, for the session.
+
+The same keys take back changes to how the note shows, which never touch its text: switching
+layout or Calendar range, the card level, sort order, grouping and filters, card colors, pins,
+flips and collapses, where cards sit on the Custom Grid (and its zoom), and the background. They
+share the one history with the text changes, so `Ctrl/⌘+Z` always undoes whatever you did last —
+and an action that did both, like renaming a colored card, goes back in one step. Plugin-wide
+settings aren't part of it.
 
 ## Selecting many cards
 
@@ -668,7 +677,9 @@ the calendar. Any calendar that publishes an iCal address works: Google, Outlook
 says the calendar's name and how many events it has today — then **Save**. In Google Calendar,
 the address is under the calendar's settings → *Integrate calendar* → *Secret address in iCal
 format*. Each note has its own feed, so a work note can follow the work calendar and a personal
-note yours; ☰ → **Calendar feed…** again changes or removes it.
+note yours; ☰ → **Calendar feed…** again changes or removes it. When other notes already follow
+a calendar, the dialog offers theirs at the top — pick a note and its address is filled in, so a
+new year's note takes last year's calendar without the address being found again.
 
 **What an update writes.** A day's events go under a heading one level below the card, all-day
 events first, then by time:
@@ -696,8 +707,24 @@ events first, then by time:
   with its count, and *Don't make any* the default. New cards are made the way you'd make them
   yourself: the note's heading format and card template, placed by your new-card placement, with
   that day's events already in.
+- **Right-click any card or line → Add calendar events**, in a note with a feed, whichever card
+  you clicked:
+  - **Add today's events**: today's card, made first if the note doesn't have one.
+  - **Add all future events**: every dated card from today on is updated, and each day with events
+    but no card gets one. It asks how far ahead to go — the rest of **this calendar year** (right
+    for a note per year), **365 days** from today, or a **range of dates** whose start and end
+    you pick from calendars (it may begin before today) — showing how many cards the choice would update and make, and remembers the answer.
+  - **Update existing events**: every dated card in the note is brought up to date, past days
+    included. No card is made.
 - The two ☰ updates are commands too, and a setting can update today's card each time the note
-  opens.
+  opens. Another, **Automatically add new calendar events**, does what *Add all future events*
+  does each time the note opens, making the missing cards without asking, as far ahead as *How far
+  ahead future events go* says.
+
+**The auto-update indicator.** While a note's feed updates itself on opening — either setting
+above, in a note with a feed — a small **Calendar auto-update** marker sits at the pane's
+bottom-left. Click it to run that update now: today's card, or every new event as far ahead as
+you last chose, without being asked again.
 
 **How updates behave.**
 
@@ -744,7 +771,7 @@ Sync with plugin settings, it travels with them.
   - `Single File Section Cards: Open section cards in a new tab`
   - `Single File Section Cards: Open section cards for the active note`
   - `Single File Section Cards: Create new card`
-  - `Single File Section Cards: Undo the last card change` / `Redo the last undone card change`
+  - `Single File Section Cards: Undo the last card or view change` / `Redo the last undone card or view change`
   - `Single File Section Cards: Update today's card from the calendar feed` and
     `Update every day in this note from the calendar feed` — when the note in front has a
     [calendar feed](#calendar-feeds)
@@ -791,6 +818,9 @@ Sync with plugin settings, it travels with them.
 | Where the heading goes | Where a day's card gets the feed heading the first time: the bottom of the card, or the top, under its title (default bottom) |
 | Write events as tasks | Feed events as open tasks instead of plain bullets; a ticked one stays ticked through updates (off by default) |
 | Update today's card when the note opens | Fetch the note's feed and update today's card the first time the note opens as cards in a session (off by default) |
+| Automatically add new calendar events | The first time the note opens as cards in a session, update every dated card from today on and make a card for each day with events that has none, as far ahead as the next setting says (off by default) |
+| How far ahead future events go | The limit for adding future events: 365 days from today, the rest of this calendar year, or a range of dates; *Add all future events* asks each time and remembers the answer here (default 365 days) |
+| Range start date, Range end date | The first and last day whose events are added when the limit is a range of dates, as YYYY-MM-DD; set from the dialog's calendars |
 | Toolbar | Full, or Compact on one line with icons only (also switchable by right-clicking the toolbar) |
 | Deck thumbnails | How many notes the Deck shows: pinned notes first, then the most recently opened |
 | Card editor | Live preview, source mode, or a plain text box when editing a card |

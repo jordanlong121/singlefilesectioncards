@@ -3,6 +3,7 @@
 import {
 	App,
 	type ButtonComponent,
+	type DropdownComponent,
 	SuggestModal,
 	Modal,
 	Notice,
@@ -17,7 +18,7 @@ import {
 	type SearchResult,
 } from "obsidian";
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
-import { MOD_LABEL, Placement, CALENDAR_RANGE_OPTIONS, CALENDAR_RANGE_KEYS } from "./settings";
+import { MOD_LABEL, Placement, type FeedFutureLimit, CALENDAR_RANGE_OPTIONS, CALENDAR_RANGE_KEYS } from "./settings";
 import { parseAncestorHeadings, mo } from "./sections";
 import { noteFolderOf, folderOfPath, QuickAddPlacement } from "./writes";
 import { LevelRole, LevelSetup, DocumentLevels, LEVEL_ROLE_LABELS, PERIOD_FORMATS, formatPeriod } from "./periods";
@@ -1539,24 +1540,31 @@ export class SavedLayoutChangesModal extends Modal {
 }
 
 /**
- * A note's calendar feed: paste the calendar's iCal (.ics) address, test it, then
- * save or clear it. The address is kept in the plugin's data, never in the note.
+ * A note's calendar feed: pick one another note already follows, or paste the
+ * calendar's iCal (.ics) address; test it, then save or clear it. The address is kept
+ * in the plugin's data, never in the note.
  */
 export class CalendarFeedModal extends Modal {
 	private readonly noteName: string;
 	private readonly current: string | null;
 	private readonly test: (url: string) => Promise<string>;
 	private readonly onSave: (url: string | null) => void;
+	private readonly others: { url: string; notes: string[] }[];
 
-	/** @param test  Fetches the address and describes what it found (or throws why not). */
+	/**
+	 * @param test    Fetches the address and describes what it found (or throws why not).
+	 * @param others  The feeds other notes follow, each with those notes' names.
+	 */
 	constructor(
 		app: App,
 		noteName: string,
 		current: string | null,
 		test: (url: string) => Promise<string>,
 		onSave: (url: string | null) => void,
+		others: { url: string; notes: string[] }[] = [],
 	) {
 		super(app);
+		this.others = others;
 		this.noteName = noteName;
 		this.current = current;
 		this.test = test;
@@ -1567,6 +1575,29 @@ export class CalendarFeedModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("sfsc-feed-modal");
 		contentEl.createEl("h3", { text: `Calendar feed for “${this.noteName}”` });
+		// The feeds other notes follow come first: a new year's note usually wants the
+		// calendar last year's has. Named by their notes — the address itself is a secret.
+		let pick: DropdownComponent | null = null;
+		if (this.others.length) {
+			new Setting(contentEl)
+				.setName("Use a calendar another note follows")
+				.setDesc("Fills in that note's feed address below. Test it or save it as it is.")
+				.addDropdown((dropdown) => {
+					pick = dropdown;
+					dropdown.addOption("", "Choose a note…");
+					this.others.forEach((other, i) => {
+						const [first, second, ...rest] = other.notes;
+						dropdown.addOption(String(i), [first, second].filter(Boolean).join(", ") + (rest.length ? ` and ${rest.length} more` : ""));
+					});
+					dropdown.onChange((value) => {
+						const other = this.others[Number(value)];
+						if (value === "" || !other) return;
+						input.value = other.url;
+						status.removeClass("is-error");
+						status.setText("");
+					});
+				});
+		}
 		contentEl.createEl("p", {
 			cls: "sfsc-feed-help",
 			text: "Paste the calendar's feed address — it ends in .ics. A day's events then fill that day's card under your calendar heading, from a card's or a line's right-click menu. For a Google calendar: open its settings, find the section on integrating the calendar, and copy the secret address.",
@@ -1581,6 +1612,11 @@ export class CalendarFeedModal extends Modal {
 		});
 		input.value = this.current ?? "";
 		const status = contentEl.createDiv({ cls: "sfsc-feed-status" });
+		// An address typed or pasted over a picked one is no longer that note's.
+		input.addEventListener("input", () => {
+			const picked = this.others[Number(pick?.getValue() || -1)];
+			if (picked && picked.url !== input.value.trim()) pick?.setValue("");
+		});
 		const valid = () => {
 			const url = input.value.trim();
 			if (/^(https?|webcal):\/\/\S+$/i.test(url)) return url;
@@ -1697,6 +1733,116 @@ export class FeedUpdateAllModal extends Modal {
 				b.setCta().onClick(() => {
 					this.close();
 					this.onConfirm(scope);
+				});
+			});
+		sync();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+/**
+ * Add all future events: how far to go — the rest of this calendar year, 365 days from
+ * today, or a range of dates, its first and last day each picked from a calendar. The
+ * dialog says how many cards the choice updates and makes.
+ */
+export class FeedFutureModal extends Modal {
+	private readonly summary: string;
+	private readonly limits: { value: FeedFutureLimit; label: string }[];
+	private readonly initial: FeedFutureLimit;
+	private readonly initialRange: { start: string; end: string };
+	private readonly rangeOk: (start: string, end: string) => boolean;
+	private readonly count: (limit: FeedFutureLimit, start: string, end: string) => { update: number; create: number };
+	private readonly onConfirm: (limit: FeedFutureLimit, start: string, end: string) => void;
+
+	/**
+	 * @param initialRange  The range the pickers start on, ISO days.
+	 * @param rangeOk       Whether a first and last day make a range that can be used.
+	 * @param count         How many cards a choice would update and make.
+	 */
+	constructor(
+		app: App,
+		summary: string,
+		limits: { value: FeedFutureLimit; label: string }[],
+		initial: FeedFutureLimit,
+		initialRange: { start: string; end: string },
+		rangeOk: (start: string, end: string) => boolean,
+		count: (limit: FeedFutureLimit, start: string, end: string) => { update: number; create: number },
+		onConfirm: (limit: FeedFutureLimit, start: string, end: string) => void,
+	) {
+		super(app);
+		this.summary = summary;
+		this.limits = limits;
+		this.initial = initial;
+		this.initialRange = initialRange;
+		this.rangeOk = rangeOk;
+		this.count = count;
+		this.onConfirm = onConfirm;
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.addClass("sfsc-feed-modal");
+		contentEl.createEl("h3", { text: "Add all future events" });
+		contentEl.createEl("p", { text: this.summary });
+		let limit = this.initial;
+		let { start, end } = this.initialRange;
+		let go: ButtonComponent | null = null;
+		const cards = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+		const note = contentEl.createEl("p", { cls: "sfsc-feed-help" });
+		const sync = () => {
+			startRow.settingEl.toggle(limit === "range");
+			endRow.settingEl.toggle(limit === "range");
+			if (limit === "range" && !this.rangeOk(start, end)) {
+				note.setText(
+					start && end && end < start
+						? "The last day is before the first — pick a later one."
+						: start && end
+							? "That range is too long — keep it under five years."
+							: "Pick the range's first and last day.",
+				);
+				go?.setButtonText("Add events").setDisabled(true);
+				return;
+			}
+			const { update, create } = this.count(limit, start, end);
+			note.setText(
+				update || create
+					? `${cards(update, "dated card")} to bring up to date, ${cards(create, "new card")} to make.`
+					: "The calendar has nothing in that time, and the note has no dated cards in it.",
+			);
+			go?.setButtonText(create ? `Add and create ${cards(create, "new card")}` : "Add events").setDisabled(false);
+		};
+		new Setting(contentEl).setName("How far ahead").addDropdown((dropdown) => {
+			for (const l of this.limits) dropdown.addOption(l.value, l.label);
+			dropdown.setValue(limit).onChange((value) => {
+				limit = value as FeedFutureLimit;
+				sync();
+			});
+		});
+		// The range's own rows: a date field each, whose calendars pick its two ends.
+		const dateRow = (name: string, desc: string, value: string, onPick: (iso: string) => void): Setting => {
+			const row = new Setting(contentEl).setName(name).setDesc(desc);
+			const picker = row.controlEl.createEl("input", { type: "date", attr: { "aria-label": name } });
+			picker.value = value;
+			picker.addEventListener("input", () => {
+				onPick(picker.value);
+				sync();
+			});
+			return row;
+		};
+		const startRow = dateRow("Start date", "The first day whose events are added.", start, (iso) => (start = iso));
+		const endRow = dateRow("End date", "The last day whose events are added.", end, (iso) => (end = iso));
+		// The count reads under the choice it belongs to.
+		endRow.settingEl.insertAdjacentElement("afterend", note);
+		new Setting(contentEl)
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) => {
+				go = b;
+				b.setCta().onClick(() => {
+					this.close();
+					this.onConfirm(limit, start, end);
 				});
 			});
 		sync();

@@ -355,6 +355,30 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 						desc: "Fetch the note's feed and update today's card the first time the note opens as cards in a session. Off: update from a card's or a line's right-click menu, the ☰ menu, or the command.",
 						control: { type: "toggle", key: "feedAutoUpdate" },
 					},
+					{
+						name: "Automatically add new calendar events",
+						desc: "The first time the note opens as cards in a session, fetch its feed and bring every dated card from today on up to date — and make a card for each day with events that has none, as far ahead as the next setting says, without asking. Covers today's card too.",
+						control: { type: "toggle", key: "feedAutoAdd" },
+					},
+					{
+						name: "How far ahead future events go",
+						desc: "The limit for adding future events: the rest of this calendar year (right for a note per year), 365 days from today, or a range of dates. Add all future events asks each time and remembers the answer here; the automatic update uses it.",
+						control: {
+							type: "dropdown",
+							key: "feedFutureLimit",
+							options: { days: "365 days from today", year: "This calendar year", range: "A range of dates" },
+						},
+					},
+					{
+						name: "Range start date",
+						desc: "The first day whose events are added when the limit above is a range of dates, as YYYY-MM-DD. Add all future events sets it from its calendar.",
+						control: { type: "text", key: "feedFutureStart", placeholder: "YYYY-MM-DD" },
+					},
+					{
+						name: "Range end date",
+						desc: "The range's last day, as YYYY-MM-DD. Once it has passed, the automatic update only keeps the range's days up to date.",
+						control: { type: "text", key: "feedFutureEnd", placeholder: "YYYY-MM-DD" },
+					},
 				],
 			},
 			{
@@ -520,6 +544,8 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 			key === "starEmoji" ||
 			key === "weekStart" ||
 			key === "dueTaskMarks" ||
+			key === "feedAutoUpdate" ||
+			key === "feedAutoAdd" ||
 			key === "dateDetectFormat"
 		) {
 			this.plugin.refreshAllViews();

@@ -39,7 +39,7 @@ import { SectionCardsSettingTab } from "./src/settings-tab";
 import { StructuredNoteModal, StructuredSpec, specFormat, structuredNoteContent, structuredPlacements, structuredNotePath } from "./src/structured";
 import { SectionCardsView } from "./src/view";
 import { DashSidebarView, VIEW_TYPE_DASH_SIDEBAR } from "./src/dashsidebar";
-import { NoteHistory, setNoteRecorder } from "./src/history";
+import { NoteHistory, setNoteRecorder, changedViewKeys, viewChangeLabel, type NoteChange } from "./src/history";
 
 export * from "./src/settings";
 export * from "./src/sections";
@@ -80,6 +80,7 @@ export default class SectionCardsPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		this.trackViews(false); // the views as loaded are where undo starts from
 		setNoteRecorder((file, before, after, label, key) => this.history.record(file.path, before, after, label, key));
 
 		addIcon(DECK_ICON, DECK_SVG);
@@ -146,7 +147,7 @@ export default class SectionCardsPlugin extends Plugin {
 		for (const redo of [false, true]) {
 			this.addCommand({
 				id: redo ? "redo-card-change" : "undo-card-change",
-				name: redo ? "Redo the last undone card change" : "Undo the last card change",
+				name: redo ? "Redo the last undone card or view change" : "Undo the last card or view change",
 				checkCallback: (checking) => {
 					const view = this.app.workspace.getActiveViewOfType(SectionCardsView);
 					const file = view && !view.deckMode ? view.getFile() : null;
@@ -368,31 +369,83 @@ export default class SectionCardsPlugin extends Plugin {
 		this.armMidnightRefresh();
 	}
 
+	/** Each note's remembered view as last seen (JSON), to tell what a save changed. */
+	private viewSnapshots = new Map<string, string>();
+
 	/**
-	 * Undo (or redo) the last card change to a note: its text goes back to what it was
-	 * before — only while the note still reads as that change left it. Says what it did.
+	 * Note what changed in the notes' remembered views since the last look, and — when
+	 * `record` — put each change on its note's undo stack. Called before every save, so
+	 * every way a view changes (layout, level, colors, pins, placements, …) is caught
+	 * in one place. A view remembered for the first time, or forgotten, isn't a change
+	 * to undo.
+	 */
+	private trackViews(record: boolean): void {
+		const perFile = this.settings.perFile ?? {};
+		for (const [path, value] of Object.entries(perFile)) {
+			const json = JSON.stringify(value);
+			const prev = this.viewSnapshots.get(path);
+			if (prev === json) continue;
+			this.viewSnapshots.set(path, json);
+			if (!record || prev === undefined) continue;
+			const keys = changedViewKeys(prev, json);
+			if (keys.length) this.history.recordView(path, prev, json, viewChangeLabel(keys), `view:${keys.join(",")}`);
+		}
+		for (const path of [...this.viewSnapshots.keys()]) if (!(path in perFile)) this.viewSnapshots.delete(path);
+	}
+
+	/**
+	 * Undo (or redo) the last change to a note made from the cards: a change to its text
+	 * goes back to what it was before — only while the note still reads as that change
+	 * left it — and a change to its view (layout, level, colors, pins, placements) puts
+	 * the remembered view back. Changes that were one action go together. Says what it did.
 	 */
 	async stepHistory(file: TFile, redo: boolean): Promise<void> {
-		const pending = redo ? this.history.peekRedo(file.path) : this.history.peekUndo(file.path);
-		if (!pending) {
-			new Notice(redo ? "Nothing to redo in this note." : "No card change to undo in this note.");
+		this.trackViews(true); // a view change not saved yet is still the latest change
+		const peek = () => (redo ? this.history.peekRedo(file.path) : this.history.peekUndo(file.path));
+		const first = peek();
+		if (!first) {
+			new Notice(redo ? "Nothing to redo in this note." : "Nothing to undo in this note.");
 			return;
 		}
-		let outcome: ReturnType<NoteHistory["undo"]> = null;
-		// Straight to the vault, not processNote: stepping through the history isn't itself recorded.
-		await this.app.vault.process(file, (data) => {
-			outcome = redo ? this.history.redo(file.path, data) : this.history.undo(file.path, data);
-			return outcome && outcome !== "changed" ? outcome.text : data;
-		});
-		const done = outcome as ReturnType<NoteHistory["undo"]>;
-		if (done === "changed") {
-			new Notice(`Can't ${redo ? "redo" : "undo"} “${pending.label}”: ${file.basename} was changed outside the cards since.`);
-		} else if (done) {
-			new Notice(`${redo ? "Redid" : "Undid"}: ${done.change.label}.`);
+		const labels: string[] = [];
+		let viewChanged = false;
+		for (let pending: NoteChange | null = first; pending; ) {
+			let outcome: ReturnType<NoteHistory["undo"]> = null;
+			if (pending.kind === "view") {
+				const current = JSON.stringify(this.settings.perFile?.[file.path] ?? null);
+				outcome = redo ? this.history.redo(file.path, current) : this.history.undo(file.path, current);
+				if (outcome && outcome !== "changed") {
+					this.settings.perFile = this.settings.perFile ?? {};
+					this.settings.perFile[file.path] = JSON.parse(outcome.text) as SectionCardsSettings["perFile"][string];
+					this.viewSnapshots.set(file.path, JSON.stringify(this.settings.perFile[file.path]));
+					await this.saveData(this.settings);
+					viewChanged = true;
+				}
+			} else {
+				// Straight to the vault, not processNote: stepping through the history isn't itself recorded.
+				await this.app.vault.process(file, (data) => {
+					outcome = redo ? this.history.redo(file.path, data) : this.history.undo(file.path, data);
+					return outcome && outcome !== "changed" ? outcome.text : data;
+				});
+			}
+			const done: ReturnType<NoteHistory["undo"]> = outcome;
+			if (done === "changed") {
+				new Notice(`Can't ${redo ? "redo" : "undo"} “${pending.label}”: ${file.basename} was changed outside the cards since.`);
+				break;
+			}
+			if (!done) break;
+			// A grouped action is named for what it did to the note, not the view's half.
+			if (done.change.kind === "view") labels.push(done.change.label);
+			else labels.unshift(done.change.label);
+			const next = peek();
+			pending = first.group !== undefined && next?.group === first.group ? next : null;
 		}
+		if (labels.length) new Notice(`${redo ? "Redid" : "Undid"}: ${labels[0]}.`);
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_SECTION_CARDS)) {
 			const view = leaf.view;
-			if (view instanceof SectionCardsView && view.filePath === file.path && !view.isEditing()) await view.refresh();
+			if (!(view instanceof SectionCardsView) || view.filePath !== file.path || view.isEditing()) continue;
+			if (viewChanged) await view.reloadStoredView();
+			else await view.refresh();
 		}
 	}
 
@@ -1850,6 +1903,7 @@ export default class SectionCardsPlugin extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
+		this.trackViews(true);
 		await this.saveData(this.settings);
 	}
 }

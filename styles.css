@@ -1166,6 +1166,97 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-open {
 	display: none;
 }
 
+/* The Week and 2 weeks ranges: a magnifier beside the ↗ makes the card big, as the
+   strip's does on the Grid (the strip is hidden with the title bar here). */
+.sc-cal-zoom {
+	display: none;
+}
+
+.is-cal-week .section-card:not(.is-maximized) > .sc-cal-zoom,
+.is-cal-2weeks .section-card:not(.is-maximized) > .sc-cal-zoom {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	position: absolute;
+	top: 4px;
+	right: 30px;
+	z-index: 3;
+	width: 22px;
+	height: 22px;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	color: var(--text-muted);
+	background: var(--sc-surface);
+	border: 1px solid var(--sc-line);
+	border-radius: var(--radius-s, 4px);
+	box-shadow: none;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.is-cal-week .section-card:not(.is-maximized):hover > .sc-cal-zoom,
+.is-cal-2weeks .section-card:not(.is-maximized):hover > .sc-cal-zoom,
+.section-card:not(.is-maximized) > .sc-cal-zoom:focus-visible {
+	opacity: 1;
+}
+
+.sc-cal-zoom:hover {
+	color: var(--text-normal);
+	background: var(--sc-surface-hover);
+}
+
+.sc-cal-zoom svg {
+	width: 13px;
+	height: 13px;
+}
+
+body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
+	display: none;
+}
+
+/* A big card on the Calendar: an X in its top corner closes it. */
+.sc-cal-close {
+	display: none;
+}
+
+.is-layout-calendar .section-card.is-maximized > .sc-cal-close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	z-index: 4;
+	width: 24px;
+	height: 24px;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	color: var(--text-muted);
+	background: transparent;
+	border: none;
+	border-radius: var(--radius-s, 4px);
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.is-layout-calendar .section-card.is-maximized > .sc-cal-close:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.sc-cal-close svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* The big card's title stops short of the X. */
+.is-layout-calendar .section-card.is-maximized > .section-card-header {
+	padding-right: 38px;
+}
+
 /* The Month range's hover strip keeps its other buttons; its own ↗ is the corner one now. */
 .is-layout-calendar .section-card:not(.is-maximized) > .section-card-header .section-card-actions .section-card-open {
 	display: none;
@@ -6521,6 +6612,67 @@ body.is-phone .section-cards-label {
 
 .sfsc-feed-status.is-error {
 	color: var(--text-error);
+}
+
+/* Calendar auto-update: a small indicator at the pane's bottom-left, on the leaf (not
+   the scrolling content) so it stays put. A click runs the update now. */
+.workspace-leaf-content[data-type="section-cards-view"] {
+	position: relative;
+}
+
+.sfsc-feed-indicator {
+	position: absolute;
+	left: 12px;
+	/* Clears the iPhone home indicator; env() is 0 everywhere else. */
+	bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+	z-index: 20;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: auto;
+	padding: 3px 9px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background-color: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	opacity: 0.8;
+	cursor: pointer;
+}
+
+.sfsc-feed-indicator:hover {
+	color: var(--text-normal);
+	opacity: 1;
+}
+
+/* The canvas layouts keep their zoom controls in the same corner. */
+.sfsc-feed-indicator.is-above-zoom {
+	bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+}
+
+.sfsc-feed-indicator-icon {
+	display: inline-flex;
+}
+
+.sfsc-feed-indicator-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+.sfsc-feed-indicator.is-busy {
+	cursor: progress;
+}
+
+.sfsc-feed-indicator.is-busy .sfsc-feed-indicator-icon svg {
+	animation: sfsc-feed-spin 1s linear infinite;
+}
+
+@keyframes sfsc-feed-spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 
 /* ---------- Move line to other card: the day picker ---------- */
