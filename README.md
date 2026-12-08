@@ -657,87 +657,20 @@ the calendar. Any calendar that publishes an iCal address works: Google, Outlook
 
 ![A week on the Calendar: each day's events under a Calendar heading at the bottom of its card](screenshots/calendar-feed.png)
 
-**Set it up.** ☰ → **Calendar feed…**, paste the address, and **Test** — it fetches the feed and
-says the calendar's name and how many events it has today — then **Save**. In Google Calendar,
-the address is under the calendar's settings → *Integrate calendar* → *Secret address in iCal
-format*. Each note has its own feed, so a work note can follow the work calendar and a personal
-note yours; ☰ → **Calendar feed…** again changes or removes it. When other notes already follow
-a calendar, the dialog offers theirs at the top — pick a note and its address is filled in, so a
-new year's note takes last year's calendar without the address being found again.
+**Set it up.** ☰ → **Calendar feed…**, paste the address, **Test**, then **Save**. Each note has
+its own feed, and the dialog offers the calendars your other notes already follow. In Google
+Calendar the address is under the calendar's settings → *Secret address in iCal format*.
 
-**What an update writes.** A day's events go under a heading one level below the card, all-day
-events first, then by time:
+**Update.** A dated card's ↻ button updates that day. Right-click a card → **Add calendar
+events** to add today's events, add all future events (it asks how far ahead, and makes the
+missing cards), or update the cards you already have. A setting can do either each time the note
+opens.
 
-```markdown
-### 2026-07-22, Wednesday
-- [ ] tidy the shared drive
-
-#### Calendar
-- All day: Offsite
-- 09:00–09:30 Stand-up
-- 14:00–15:00 Design review
-```
-
-**Updating one day, or all of them.**
-
-- **A card's ↻ button** (on its action strip, on dated cards), or **right-click the card — or any
-  line in it — → Update from calendar feed**: that day.
-- **☰ → Update today from calendar feed**: today's card, made first if the note doesn't have one.
-- **☰ → Update all days from calendar feed…**: every dated card in the note, in one go. It fetches
-  the feed first and tells you how many cards and events it would touch before changing anything.
-  It also finds the days on the calendar the note has no card for, and asks how far to go making
-  them — **this week**, **this month**, **this year**, or **all** (from the feed's first event to
-  a year from today, since repeating events with no end would otherwise go on forever) — each
-  with its count, and *Don't make any* the default. New cards are made the way you'd make them
-  yourself: the note's heading format and card template, placed by your new-card placement, with
-  that day's events already in.
-- **Right-click any card or line → Add calendar events**, in a note with a feed, whichever card
-  you clicked:
-  - **Add today's events**: today's card, made first if the note doesn't have one.
-  - **Add all future events**: every dated card from today on is updated, and each day with events
-    but no card gets one. It asks how far ahead to go — the rest of **this calendar year** (right
-    for a note per year), **365 days** from today, or a **range of dates** whose start and end
-    you pick from calendars (it may begin before today) — showing how many cards the choice would update and make, and remembers the answer.
-  - **Update existing events**: every dated card in the note is brought up to date, past days
-    included. No card is made.
-- The two ☰ updates are commands too, and a setting can update today's card each time the note
-  opens. Another, **Automatically add new calendar events**, does what *Add all future events*
-  does each time the note opens, making the missing cards without asking, as far ahead as *How far
-  ahead future events go* says.
-
-**The auto-update indicator.** While a note's feed updates itself on opening — either setting
-above, in a note with a feed — a small **Calendar auto-update** marker sits at the pane's
-bottom-left. Click it to run that update now: today's card, or every new event as far ahead as
-you last chose, without being asked again.
-
-**How updates behave.**
-
-- **The feed's lines are replaced, yours stay.** Moved, added, and cancelled events all follow;
-  anything you write under the heading yourself stays, after them. A day with nothing new leaves
-  the file untouched.
-- **Each feed line carries a hidden tag** (`^ical-…`, an Obsidian block id), which is how an
-  update tells its lines from yours. It doesn't show when reading; delete it from a line to make
-  that line your own.
-- **Repeating events** follow their rules, skipped dates, and occurrences moved one at a time;
-  multi-day and overnight events show on every day they cover (`22:00–…`, `…–01:00`); times are
-  shown in your time zone, 24-hour.
-
-**Settings → Calendar feeds.**
-
-- **Heading for a day's events** — default *Calendar*.
-- **Where the heading goes** — the bottom of the card, or the top, right under its title. It
-  decides only the first time; after that the heading stays wherever it is, so you can move it by
-  hand. At the top, the rest of the card follows the events, so in Markdown terms it sits under
-  the heading too (the Day Planner shows it inside the heading's card) unless it has a heading of
-  its own.
-- **Write events as tasks** — open tasks instead of bullets; a task you tick stays ticked through
-  updates.
-- **Update today's card when the note opens** — once per note each session, only if today's card
-  exists.
+**What it writes.** A day's events go under a *Calendar* heading in that day's card, as bullets
+or tasks. An update replaces the feed's lines and leaves anything you wrote there yourself.
 
 **The address is private.** It's kept in the plugin's data, not in the note. A secret address
-lets anyone who has it read the calendar, so treat it like a password — and if you use Obsidian
-Sync with plugin settings, it travels with them.
+lets anyone who has it read the calendar, so treat it like a password.
 
 ## Usage
 
