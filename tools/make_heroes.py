@@ -133,19 +133,20 @@ banner(
     "hero-images.png",
 )
 
-# The Day Planner banner uses screenshots/planner-full.png, staged from tools/planner-hero-note.md
+# The day-planner banner shows the Calendar's Week range (screenshots/calendar-week.png, a harness
+# shot). The Day Planner layout's own shot, screenshots/planner-full.png, is staged from tools/planner-hero-note.md
 # (copied in as "Daily Notes 2026.md"):
 #   NOTE=<outdir>/Daily\ Notes\ 2026.md LEVEL=3 TODAY=2026-08-06 ROLO_ACTIVE=2026-08-06 node tools/preview-harness.mjs <outdir>
 #   chrome --headless=new --screenshot=planner-full.png --window-size=1280,760 <outdir>/planner.html
 banner(
-    "planner-full.png",
+    "calendar-week.png",
     [
         [("The best of", WHITE)],
         [("a day planner", ORANGE)],
         [("and ", WHITE), ("your notes", BLUE), (".", WHITE)],
         [("One file, no complexity.", WHITE)],
     ],
-    "One day at a time, its tasks laid out in two columns.",
+    "Your week at a glance, every day a card you can edit.",
     "hero-planner.png",
 )
 
@@ -163,4 +164,19 @@ banner(
     ],
     "A question on the front, the answer on the back — flip a card.",
     "hero-flashcards.png",
+)
+
+# The novel banner uses screenshots/novel-full.png, a live shot of tools/novel-hero-note.md
+# in Grid Aligned with the Divider view on:
+#   ONLY=novel-full node tools/live-screenshots.mjs
+banner(
+    "novel-full.png",
+    [
+        [("The best of", WHITE)],
+        [("an outline", TEAL)],
+        [("and ", WHITE), ("a manuscript", YELLOW), (".", WHITE)],
+        [("One file, no complexity.", WHITE)],
+    ],
+    "Parts and chapters as dividers, scenes as cards.",
+    "hero-novel.png",
 )

@@ -161,6 +161,36 @@ SHOTS.push({
 	prep: `(async () => { v.heatAnchor = null; v.refresh(); await new Promise((r) => setTimeout(r, 600)); })()`,
 });
 
+// The novel banner's shot (screenshots/novel-full.png, used by tools/make_heroes.py): a
+// manuscript outline in Grid Aligned at the scene level, parts and chapters as dividers.
+// The note is copied in from tools/novel-hero-note.md and removed afterwards.
+SHOTS.push({
+	name: "novel-full",
+	note: "Novel Draft.md",
+	layout: "aligned",
+	before: () => fs.copyFileSync(path.join(vaultDir, "..", "tools", "novel-hero-note.md"), path.join(vaultDir, "Novel Draft.md")),
+	cleanup: () => fs.rmSync(path.join(vaultDir, "Novel Draft.md"), { force: true }),
+	prep: `(async () => {
+		const p = app.plugins.plugins["single-file-section-cards"];
+		v.headingLevel = 3;
+		v.sortOrder = "doc";
+		v.hierarchyOn = false;
+		v.sectionsOn = true;
+		v.buildToolbar();
+		await v.refresh();
+		const key = (title) => v.cardEntries.find((e) => e.holder.section.title === title)?.holder.section.headingRaw;
+		for (const [title, color] of [["A stranger at the inn", "yellow"], ["Tomas tells half of it", "blue"], ["Storm off the Needles", "purple"]]) {
+			if (key(title)) await p.setCardColor(v.filePath, key(title), color, v.viewSettings());
+		}
+		await v.refresh();
+		await new Promise((r) => setTimeout(r, 600));
+	})()`,
+	after: `(async () => {
+		const p = app.plugins.plugins["single-file-section-cards"];
+		await p.forgetNote?.(v.filePath);
+	})()`,
+});
+
 const only = process.env.ONLY?.split(",").map((n) => n.trim());
 const shots = only ? SHOTS.filter((s) => only.includes(s.name)) : SHOTS;
 

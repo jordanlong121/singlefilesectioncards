@@ -4,6 +4,10 @@
 
 ## Why This Add-on?
 
+[![A day planner: the week at a glance, every day an editable card](screenshots/hero-planner.png)](#calendar)
+
+[![A novel in one note: parts and chapters as dividers, scenes as cards](screenshots/hero-novel.png)](#hierarchy--dividers)
+
 [![One note as a wall of editable cards](screenshots/hero-cards.png)](#layouts)
 
 [![A freeform canvas for sticky notes and brainstorming](screenshots/hero-canvas.png)](#custom-grid)
@@ -13,8 +17,6 @@
 [![The note's images arranged freely on a canvas](screenshots/hero-images.png)](#images)
 
 [![Flash cards: a question on the front, the answer on the back](screenshots/hero-flashcards.png)](#card-flip)
-
-[![One day at a time, its tasks laid out in two columns](screenshots/hero-planner.png)](#day-planner)
 
 An [Obsidian](https://obsidian.md) plugin that shows the sections of **one** note as a wall of
 cards — one card per heading — and lets you edit any section in place. With many layout and view
@@ -62,19 +64,6 @@ with the toolbar's sidebar button or the **Toggle the dashboard sidebar** comman
 Also in 2.5.2: the compact toolbar fits narrow panes (pickers drop their text before
 anything is cut off), the View mode picker shows only on the layouts it works with, and
 switching to the Calendar no longer pushes the toolbar out of the tab.
-
-### New in 2.5.0
-
-**A Dashboard layout** shows the note at a glance: its cards, tasks done and due, tags,
-links, and days, with overdue and due-soon tasks you can tick off in place. **The Heatmap**
-can now show one year, quarter, or month, shade days by tasks, words, or a `#tag`, and preview
-a day's text on hover. See [Dashboard](#dashboard) and [Heatmap](#heatmap).
-
-![The Dashboard layout: tiles for cards and tasks, a progress bar, and overdue, due-today, and upcoming tasks to tick off](screenshots/dashboard.png)
-
-**Safer saves.** If a card you're editing is changed somewhere else meanwhile — by sync,
-another pane, another app, or an AI agent — saving now warns you instead of quietly replacing
-those changes: keep editing, discard your edits, or overwrite.
 
 ## What it does
 
