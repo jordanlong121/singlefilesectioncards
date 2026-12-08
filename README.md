@@ -291,22 +291,16 @@ The span, shading, and tag are remembered per note.
 
 ### Table
 
-The whole note as a table, every heading level at once: a row per heading, a parent
-spanning its sub-headings' rows, and each heading's text rendered in the last column — tasks
-as checkboxes you can tick — on one clipped line (the toolbar's wrap button shows it in full). Click a text cell to edit it, a heading
-cell to rename it, or the row's ↗ to open the note there; right-click a heading for its color
-(shared with the card). The toolbar's filter box keeps only the rows whose headings or text
-contain what you type. Today's rows are tinted. Text above the first heading has a row of
-its own; click its label to give it a heading at the top of the note.
+The whole note as a table, every heading level at once: a row per heading, its text in the
+last column with tasks you can tick. Click a cell to edit or rename; the filter box narrows
+the rows, and the wrap button shows each row's text in full.
 
 ![Table](screenshots/table.png)
 
 ### Tree
 
-The same outline as nodes branching to the right, each showing its heading and a line of
-its text. Click a node to edit its text, or right-click it for its color (shared with the
-card), a rename, and the note; chevrons fold branches, and the bar above has Expand all,
-Collapse all, and zoom.
+The same outline as nodes branching to the right. Click a node to edit its text, right-click
+for its color or a rename, and fold branches with the chevrons.
 
 ![Tree](screenshots/tree.png)
 
@@ -324,28 +318,14 @@ The canvas for the note's web links: placed tiles show a live page preview.
 
 ### Hierarchy & Dividers
 
-The toolbar's **View mode** toggle groups cards by the headings above the card level, on the
-wall layouts (Grid, Grid Aligned, Tight, Tasks Only, Vertical, and Horizontal). The
-toggle leaves the toolbar on the layouts that place cards themselves or draw the whole note. **Hierarchy** adds drill-down columns on the left — click
-a heading to see its branch, with card and open-task counts per row. **Dividers** keeps one
-wall, split by a bar per heading above the card level, indented by heading rank so the bars read
-as the note's outline. Every heading gets a bar: one with no cards shows a count of 0, and a
-heading whose cards all sit under its sub-headings shows their total.
+The toolbar's **View mode** groups cards by the headings above the card level, on the wall
+layouts. **Hierarchy** adds drill-down columns on the left. **Dividers** keeps one wall, split by
+a bar per heading and indented like the note's outline.
 
-- **Fold** a group with a click on its bar; folded groups are remembered per note. The toolbar's
-  **Collapse all** folds or opens every group, and **Reverse the divider order** puts the last
-  bar first (in document order, the newest chapter on top), also remembered per note.
-- **Drop a card on a bar** to move it to the end of that heading — the way into a heading that
-  has no cards yet, and into a folded one.
-- **+** on a bar (shown on hover) adds a card under that heading.
-- **Drag a bar** onto another to move the heading with everything under it (Document order).
-- **Double-click a bar's title** to rename the heading; links to it follow. Right-click a bar
-  for these and for Collapse all others.
-- Scrolled deep into a group, a copy of its bar stays under the toolbar and names where you
-  are; a click folds the group.
-
-In either mode, `,` and `.` step to the previous/next heading — switching the
-selected column row in Hierarchy, scrolling the previous/next bar to the top in Dividers.
+On a divider bar: click to fold (remembered per note), **+** to add a card, double-click to
+rename, drag it to move the heading with everything under it, or drop a card on it. The toolbar
+has **Collapse all** and **Reverse the divider order**; right-click a bar for the rest. `,` and
+`.` step to the previous/next heading in either mode.
 
 ![Hierarchy](screenshots/hierarchy.png)
 
