@@ -381,19 +381,8 @@ with a back side (Card Flip), or one already holding an H6 heading, can't be nes
 
 ## Undo
 
-Every change the cards make to a note can be taken back: moving, nesting, merging, renaming,
-creating, or deleting cards; editing a card (one step per edit, however often it saves); dragging,
-starring, or deleting lines; ticking tasks; calendar feed updates. Press `Ctrl/⌘+Z` in the cards
-view (or ☰ → *Undo …*, or the *Undo the last card or view change* command) to step back, and
-`Ctrl/⌘+Shift+Z` to redo. The delete and nest notices carry an Undo button too. Each note keeps
-its own history, about 30 steps, for the session.
-
-The same keys take back changes to how the note shows, which never touch its text: switching
-layout or Calendar range, the card level, sort order, grouping and filters, card colors, pins,
-flips and collapses, where cards sit on the Custom Grid (and its zoom), and the background. They
-share the one history with the text changes, so `Ctrl/⌘+Z` always undoes whatever you did last —
-and an action that did both, like renaming a colored card, goes back in one step. Plugin-wide
-settings aren't part of it.
+`Ctrl/⌘+Z` takes back the last thing you did in the cards view, and `Ctrl/⌘+Shift+Z` redoes it:
+changes to the note's text and to how it shows, about 30 steps per note for the session.
 
 ## Selecting many cards
 

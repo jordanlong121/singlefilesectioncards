@@ -191,6 +191,53 @@ SHOTS.push({
 	})()`,
 });
 
+// The Dividers shot (screenshots/dividers.png): the novel note with an empty chapter added,
+// one chapter folded, a bar hovered (its "+" showing) and a bar's right-click menu open.
+SHOTS.push({
+	name: "dividers",
+	note: "Novel Draft.md",
+	layout: "aligned",
+	before: () => {
+		const text = fs.readFileSync(path.join(vaultDir, "..", "tools", "novel-hero-note.md"), "utf8");
+		fs.writeFileSync(path.join(vaultDir, "Novel Draft.md"), text.replace("# Part Two: Deep Water", "## Interlude\n\n# Part Two: Deep Water"));
+		fs.copyFileSync(path.join(vaultDir, "..", "harness-out", "bg-dunes.svg"), path.join(vaultDir, "bg-dunes.svg"));
+	},
+	cleanup: () => {
+		fs.rmSync(path.join(vaultDir, "Novel Draft.md"), { force: true });
+		fs.rmSync(path.join(vaultDir, "bg-dunes.svg"), { force: true });
+	},
+	prep: `(async () => {
+		const p = app.plugins.plugins["single-file-section-cards"];
+		v.headingLevel = 3;
+		v.sortOrder = "doc";
+		v.hierarchyOn = false;
+		v.sectionsOn = true;
+		v.buildToolbar();
+		await v.refresh();
+		await p.setBackgroundImage(v.filePath, "bg-dunes.svg", v.viewSettings());
+		const key = (title) => v.cardEntries.find((e) => e.holder.section.title === title)?.holder.section.headingRaw;
+		for (const [title, color] of [["A stranger at the inn", "yellow"], ["Storm off the Needles", "purple"]]) {
+			if (key(title)) await p.setCardColor(v.filePath, key(title), color, v.viewSettings());
+		}
+		await v.refresh();
+		await new Promise((r) => setTimeout(r, 500));
+		const bar = (title) => [...v.contentEl.querySelectorAll(".section-cards-section-bar")].find((b) => b.querySelector(".section-cards-section-title")?.textContent === title);
+		bar("Chapter 2: The Ledger")?.querySelector(".section-cards-section-title")?.click();
+		await new Promise((r) => setTimeout(r, 500));
+		const target = bar("Chapter 2: The Ledger");
+		const r = target.getBoundingClientRect();
+		target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 830, clientY: r.top + 14 }));
+		await new Promise((r) => setTimeout(r, 400));
+	})()`,
+	// The real pointer rests on the empty chapter's bar, so its "+" shows.
+	pointer: `(() => { const b = [...v.contentEl.querySelectorAll(".section-cards-section-bar")].find((b) => b.querySelector(".section-cards-section-title")?.textContent === "Interlude"); const r = b.getBoundingClientRect(); return { x: r.left + 260, y: r.top + r.height / 2 }; })()`,
+	after: `(async () => {
+		document.querySelectorAll(".menu").forEach((m) => m.remove());
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await app.plugins.plugins["single-file-section-cards"].forgetNote(v.filePath);
+	})()`,
+});
+
 const only = process.env.ONLY?.split(",").map((n) => n.trim());
 const shots = only ? SHOTS.filter((s) => only.includes(s.name)) : SHOTS;
 
@@ -232,7 +279,13 @@ try {
 			await new Promise((r) => setTimeout(r, 500));
 			return v.layout;
 		})()`);
+		if (s.pointer) {
+			const at = await ev(`(() => { const v = ${V}; return (${s.pointer}); })()`);
+			await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+			await sleep(400);
+		}
 		await shot(s.name, s.clip);
+		if (s.pointer) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
 		await ev(`(async () => {
 			const v = ${V};
 			await (${s.after ?? "null"});
