@@ -38,7 +38,17 @@ If this plugin is useful to you, you can support its development:
 
 <a href="https://buymeacoffee.com/zippydo"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="42"></a>
 
-## New in 2.5.2
+## New in 2.6.0
+
+**Dividers that do things.** Every heading above the card level gets a bar: drop cards on it,
+add one with **+**, rename it, fold it (remembered per note), or drag it to move the whole group.
+See [Hierarchy & Dividers](#hierarchy--dividers).
+
+Also since 2.5.2: **Add calendar events** from a note's calendar feed, by hand or automatically
+on opening; undo and redo for view changes (layout, sort, filters, colors, pins); and section
+cards buttons on the New tab screen.
+
+### New in 2.5.2
 
 **A dashboard sidebar.** The Dashboard's panels — tiles, task progress, overdue and due-soon
 tasks, the busiest cards, the outline, and tags — stacked in Obsidian's right sidebar, beside
