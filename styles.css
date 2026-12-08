@@ -730,7 +730,9 @@ body.is-mobile .section-cards-toolbar .section-cards-filter-input {
 	box-shadow: 0 0 0 1px var(--interactive-accent);
 }
 
-/* The dashboard sidebar button: accent-colored while the sidebar is open. */
+/* The dashboard sidebar button: accent-colored while the sidebar is open. So is the
+   divider-order button while the bars run last-first. */
+.section-cards-icon-btn.section-cards-divorder-btn.is-active,
 .section-cards-icon-btn.section-cards-dashside-btn.is-active {
 	color: var(--text-accent);
 }
@@ -1630,6 +1632,144 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 
 .section-cards-section-bar.is-hidden {
 	display: none;
+}
+
+/* A heading with no cards under it: its bar still shows, but there is nothing to
+   fold, so no chevron and no pointer. */
+.section-cards-section-bar.is-empty {
+	cursor: default;
+	color: var(--text-faint);
+}
+
+.section-cards-section-bar.is-empty:hover {
+	color: var(--text-faint);
+}
+
+/* A card dragged over a heading's bar: this is where the card would land. */
+.section-cards-section-bar.is-drop-target {
+	color: var(--text-accent);
+	background-color: var(--background-modifier-hover);
+	border-radius: var(--radius-s);
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+/* Deeper headings step in and lighten, so the bars read as the note's outline. */
+.section-cards-section-bar[data-depth="0"] {
+	color: var(--text-normal);
+}
+
+.section-cards-section-bar[data-depth="1"] {
+	padding-left: 22px;
+	font-weight: 500;
+}
+
+.section-cards-section-bar[data-depth="2"] {
+	padding-left: 42px;
+	font-weight: 500;
+}
+
+.section-cards-section-bar[data-depth="3"] {
+	padding-left: 62px;
+	font-weight: 400;
+}
+
+.section-cards-section-bar.is-empty[data-depth] {
+	color: var(--text-faint);
+}
+
+/* A heading whose cards sit under its sub-headings: nothing of its own to fold. */
+.section-cards-section-bar.is-parent {
+	cursor: default;
+}
+
+/* The bar's "+": a new card under this heading. Quiet until the bar is hovered (always
+   there on touch screens, which have no hover). After the rule, before the count. */
+.section-cards-section-add {
+	order: 1;
+	padding: 2px;
+	opacity: 0;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.section-cards-section-add svg {
+	width: 14px;
+	height: 14px;
+}
+
+.section-cards-section-bar:hover .section-cards-section-add,
+.section-cards-section-add:focus-visible,
+.is-mobile .section-cards-section-add {
+	opacity: 1;
+}
+
+.section-cards-section-bar .section-cards-section-count {
+	order: 2;
+}
+
+/* A bar being dragged, and the side of another bar it would land on. */
+.section-cards-section-bar.is-dragging {
+	opacity: 0.45;
+}
+
+.section-cards-section-bar.sc-bar-drop-before {
+	box-shadow: 0 -2px 0 0 var(--interactive-accent);
+}
+
+.section-cards-section-bar.sc-bar-drop-after {
+	box-shadow: 0 2px 0 0 var(--interactive-accent);
+}
+
+.is-layout-vertical .section-cards-section-bar.sc-bar-drop-before {
+	box-shadow: -2px 0 0 0 var(--interactive-accent);
+}
+
+.is-layout-vertical .section-cards-section-bar.sc-bar-drop-after {
+	box-shadow: 2px 0 0 0 var(--interactive-accent);
+}
+
+.is-layout-vertical .section-cards-section-bar[data-depth="1"] {
+	padding-left: 10px;
+	padding-top: 22px;
+}
+
+.is-layout-vertical .section-cards-section-bar[data-depth="2"],
+.is-layout-vertical .section-cards-section-bar[data-depth="3"] {
+	padding-left: 10px;
+	padding-top: 42px;
+}
+
+/* The divider the wall is scrolled into, floated under the toolbar. It lives on the
+   leaf container (the view places it), so the cards scroll underneath. */
+.section-cards-section-sticky {
+	position: absolute;
+	z-index: 3;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px calc(var(--sc-pad, 14px) + 2px);
+	cursor: pointer;
+	color: var(--text-normal);
+	font-size: calc(var(--font-ui-small) * var(--sfsc-divider-font-scale, 1));
+	font-weight: 600;
+	user-select: none;
+	background-color: var(--background-primary);
+	border-bottom: 1px solid var(--background-modifier-border);
+	box-shadow: 0 2px 6px rgba(var(--mono-rgb-0), 0.12);
+}
+
+.section-cards-section-sticky.is-hidden {
+	display: none;
+}
+
+.section-cards-section-trail {
+	color: var(--text-muted);
+	font-weight: 400;
+}
+
+.section-cards-section-sticky .section-cards-section-count {
+	margin-left: auto;
 }
 
 .section-cards-section-chevron {

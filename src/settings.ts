@@ -391,6 +391,8 @@ export interface PerFileView extends ViewSettings {
 	flipped?: string[];
 	/** Cards collapsed to their title bar, by heading line. */
 	collapsed?: string[];
+	/** Divider groups folded to their bar, by the bar's key (heading line or bucket). */
+	collapsedDividers?: string[];
 	/** Dated cards hidden relative to today (menu → Hide future / past dates). */
 	hideFutureDates?: boolean;
 	hidePastDates?: boolean;
@@ -426,6 +428,8 @@ export interface ViewSettings {
 	taskFilter?: TaskFilter;
 	/** Divider bars over buckets: first tag, date, open-task count, stars, or length. */
 	groupBy?: GroupBy;
+	/** Divider bars in reverse order: the last heading (or bucket) leads the wall. */
+	sectionsReversed?: boolean;
 	/** Calendar layout: whole months, one week, or one day. */
 	calendarRange?: CalendarRange;
 }
@@ -679,6 +683,8 @@ export function resolveViewSettings(
 		groupBy: saved?.groupBy ?? fromState.groupBy ?? defaults.groupBy ?? "none",
 		calendarRange: saved?.calendarRange ?? fromState.calendarRange ?? defaults.calendarRange ?? "month",
 	};
+	// Only stored when on, so views saved before the option existed read the same.
+	if (saved?.sectionsReversed ?? fromState.sectionsReversed ?? defaults.sectionsReversed) resolved.sectionsReversed = true;
 	// Hierarchy briefly shipped as a layout; stored views from then become grid + columns.
 	if ((resolved.layout as string) === "hierarchy") {
 		resolved.layout = "grid";

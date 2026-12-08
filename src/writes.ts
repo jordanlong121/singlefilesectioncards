@@ -8,6 +8,7 @@ import {
 	HEADING_RE,
 	TitleKey,
 	parseSections,
+	parseAncestorHeadings,
 	bodyStartLine,
 	insertionLine,
 	insertionLineAmong,
@@ -162,26 +163,64 @@ export function sectionDeleteRange(lines: string[], target: Section): [number, n
  * (toBeforeIndex === sections.length means the end of the file). The moved chunk keeps
  * its own lines byte-for-byte; blank separators are added or dropped only at the seams.
  * Returns null for out-of-range indices or a move that changes nothing.
+ *
+ * `after` says the slot was named by the section above it (a drop on that card's far
+ * side): the chunk then lands right where that section ends, not at the next section's
+ * heading. The two differ when a heading above the card level sits between them — a
+ * card dropped after a chapter's last scene stays in that chapter, instead of
+ * crossing the next chapter's heading.
  */
 export function moveSection(
 	lines: string[],
 	level: number,
 	fromIndex: number,
 	toBeforeIndex: number,
+	after = false,
 ): string[] | null {
 	const sections = parseSections(lines, level);
 	if (fromIndex < 0 || fromIndex >= sections.length) return null;
 	if (toBeforeIndex < 0 || toBeforeIndex > sections.length) return null;
-	if (toBeforeIndex === fromIndex || toBeforeIndex === fromIndex + 1) return null;
 
+	const insertLine =
+		after && toBeforeIndex > 0
+			? sectionDeleteRange(lines, sections[toBeforeIndex - 1])[1]
+			: toBeforeIndex === sections.length
+				? lines.length
+				: sections[toBeforeIndex].startLine;
+	return moveSectionToLine(lines, sections[fromIndex], insertLine);
+}
+
+/**
+ * Move a section to the end of what an ancestor heading (one above the card level)
+ * holds directly: just above the next heading above the card level, or the note's
+ * end. That is where a card dropped on a heading's divider bar goes — the only way
+ * into a heading that has no cards yet to drop beside. Null when it is already there.
+ */
+export function moveSectionUnderHeading(lines: string[], level: number, fromIndex: number, headingLine: number): string[] | null {
+	const sections = parseSections(lines, level);
+	if (fromIndex < 0 || fromIndex >= sections.length) return null;
+	const next = parseAncestorHeadings(lines, level).find((a) => a.line > headingLine);
+	return moveSectionToLine(lines, sections[fromIndex], next ? next.line : lines.length);
+}
+
+/** The move itself: `section`'s lines, cut out and put back so they start at what is
+ * now line `insertLine`. Null when that is where they already are. */
+function moveSectionToLine(lines: string[], section: Section, insertLine: number): string[] | null {
+	const [start, end] = sectionDeleteRange(lines, section);
+	return moveRangeToLine(lines, start, end, insertLine);
+}
+
+/** Cut lines [start, end) and put them back so they start at what is now line
+ * `insertLine`, with one blank line at each seam. Null when they are already there. */
+function moveRangeToLine(lines: string[], start: number, end: number, insertLine: number): string[] | null {
 	// Reordering must not change how the file ends (e.g. its trailing newline).
 	let tailBlanks = 0;
 	while (tailBlanks < lines.length && lines[lines.length - 1 - tailBlanks].trim() === "") tailBlanks++;
 
-	const [start, end] = sectionDeleteRange(lines, sections[fromIndex]);
 	const chunk = lines.slice(start, end);
-
-	const insertLine = toBeforeIndex === sections.length ? lines.length : sections[toBeforeIndex].startLine;
+	// Already there. Judged by lines, not indices: a card can be its neighbour's
+	// successor and still have a higher heading between them to cross.
+	if (insertLine >= start && insertLine <= end) return null;
 	const rest = lines.slice(0, start).concat(lines.slice(end));
 	const target = Math.min(insertLine > start ? insertLine - (end - start) : insertLine, rest.length);
 
@@ -217,7 +256,7 @@ export async function moveSectionInFile(
 			ok = false;
 			return data;
 		}
-		const result = moveSection(lines, level, from.index, to.index + (before ? 0 : 1));
+		const result = moveSection(lines, level, from.index, to.index + (before ? 0 : 1), !before);
 		return result ? result.join(eol) : data; // null = no-op move, not an error
 	});
 
@@ -700,6 +739,129 @@ export async function deleteSectionsInFile(app: App, file: TFile, level: number,
 }
 
 /**
+ * Move a heading above the card level — with everything under it, down to the next
+ * heading of its own rank or higher — to sit before or after the heading at `toLine`:
+ * a divider bar dragged onto another. "After" means past that heading's direct cards,
+ * in front of the next heading above the card level. The landing spot then slides
+ * forward past any deeper headings, so a moved chapter never lands inside another
+ * chapter and adopts its sub-headings. Null for a move that changes nothing, or one
+ * into the moved range itself.
+ */
+export function moveHeadingRange(lines: string[], cardLevel: number, fromLine: number, toLine: number, before: boolean): string[] | null {
+	const all = parseAncestorHeadings(lines, 7);
+	const source = all.find((h) => h.line === fromLine);
+	if (!source || source.level >= cardLevel) return null;
+	const closer = all.find((h) => h.line > fromLine && h.level <= source.level);
+	const end = closer ? closer.line : lines.length;
+	const above = all.filter((h) => h.level < cardLevel);
+	const target = above.find((h) => h.line === toLine);
+	if (!target) return null;
+	const landing = above.find((h) => (before ? h.line >= toLine : h.line > toLine) && h.level <= source.level && (h.line < fromLine || h.line >= end));
+	return moveRangeToLine(lines, fromLine, end, landing ? landing.line : lines.length);
+}
+
+/** The heading a divider bar stands for, found again in the note as it is now: by its
+ * line when the text there still matches, else the first heading with that text. */
+function locateAncestor(lines: string[], level: number, heading: { raw: string; line: number }) {
+	const same = parseAncestorHeadings(lines, level).filter((h) => h.raw === heading.raw);
+	return same.find((h) => h.line === heading.line) ?? same[0];
+}
+
+/** A divider bar dragged onto another, at write time. */
+export async function moveHeadingInFile(
+	app: App,
+	file: TFile,
+	level: number,
+	from: { raw: string; line: number },
+	to: { raw: string; line: number },
+	before: boolean,
+): Promise<boolean> {
+	let ok = true;
+	await processNote(app, file, "Move heading", (data) => {
+		const eol = data.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+		const lines = data.split(/\r?\n/);
+		const source = locateAncestor(lines, level, from);
+		const target = locateAncestor(lines, level, to);
+		if (!source || !target) {
+			ok = false;
+			return data;
+		}
+		const result = moveHeadingRange(lines, level, source.line, target.line, before);
+		return result ? result.join(eol) : data;
+	});
+	return ok;
+}
+
+/** A new card at the end of what an ancestor heading holds — a divider bar's "+". */
+export async function insertSectionUnderHeading(
+	app: App,
+	file: TFile,
+	headingRaw: string,
+	heading: { raw: string; line: number },
+	body?: string,
+): Promise<{ ok: boolean; duplicate: boolean }> {
+	const level = (/^#+/.exec(headingRaw)?.[0] ?? "###").length;
+	const title = headingRaw.replace(/^#+\s*/, "").trim();
+	const bodyLines = body?.trim() ? body.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "").split(/\r?\n/) : [];
+	let ok = true;
+	let duplicate = false;
+	await processNote(app, file, "New card", (data) => {
+		const eol = data.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+		const lines = data.split(/\r?\n/);
+		const target = locateAncestor(lines, level, heading);
+		if (!target) {
+			ok = false;
+			return data;
+		}
+		duplicate = parseSections(lines, level).some((s) => s.title === title);
+		const next = parseAncestorHeadings(lines, level).find((h) => h.line > target.line);
+		let at = next ? next.line : lines.length;
+		// Above the blank lines that separate the heading's range from the next one.
+		while (at > target.line + 1 && lines[at - 1].trim() === "") at--;
+		const tail = at < lines.length && lines[at].trim() !== "" ? [""] : [];
+		lines.splice(at, 0, ...blankBefore(lines, at), headingRaw, ...bodyLines, ...tail);
+		return lines.join(eol);
+	});
+	return { ok, duplicate };
+}
+
+/**
+ * Move sections, in their document order, to the end of the ancestor heading a
+ * divider bar stands for — one write. The heading is found again at write time: by
+ * its line when the text there still matches, else by its text.
+ */
+export async function moveSectionsUnderHeadingInFile(
+	app: App,
+	file: TFile,
+	level: number,
+	moved: Section[],
+	heading: { raw: string; line: number },
+): Promise<boolean> {
+	let ok = true;
+	await processNote(app, file, moved.length > 1 ? "Move cards" : "Move card", (data) => {
+		const eol = data.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+		let lines = data.split(/\r?\n/);
+		// Which of the headings with this text: moving cards never reorders the headings
+		// above them, so the ordinal holds from one move to the next.
+		const same = (ls: string[]) => parseAncestorHeadings(ls, level).filter((h) => h.raw === heading.raw);
+		const ordinal = Math.max(0, same(lines).findIndex((h) => h.line === heading.line));
+		for (const m of [...moved].sort((x, y) => x.startLine - y.startLine)) {
+			const target = same(lines)[ordinal];
+			const from = locateSection(parseSections(lines, level), m);
+			if (!from || !target) {
+				ok = false;
+				return data;
+			}
+			// Null: already the heading's last card. It stays; the others still move.
+			const next = moveSectionUnderHeading(lines, level, from.index, target.line);
+			if (next) lines = next;
+		}
+		return lines.join(eol);
+	});
+	return ok;
+}
+
+/**
  * Move several sections to sit, in their document order, before or after `target` —
  * one write. Placing before: each in order lands right before the target; after: each
  * in reverse order lands right after it, so the run keeps its order either way.
@@ -727,7 +889,7 @@ export async function moveSectionsInFile(
 			}
 			// Null means the card already sits where it's going (a selection with one
 			// member in place), not a failure: it stays and the others still move.
-			const next = moveSection(lines, level, sections.indexOf(from), sections.indexOf(to) + (before ? 0 : 1));
+			const next = moveSection(lines, level, sections.indexOf(from), sections.indexOf(to) + (before ? 0 : 1), !before);
 			if (next) lines = next;
 		}
 		return lines.join(eol);

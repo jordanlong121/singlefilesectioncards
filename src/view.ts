@@ -74,6 +74,7 @@ import { levelCoverage,
 	HierarchyItem,
 	hierarchyColumnItems,
 	groupByAncestor,
+	reverseGroups,
 	bodyStartLine,
 	deckExcerpt,
 	normalizeHeading,
@@ -147,6 +148,9 @@ import {
 	deleteSectionsInFile,
 	deleteRangeInFile,
 	moveSectionsInFile,
+	moveSectionsUnderHeadingInFile,
+	moveHeadingInFile,
+	insertSectionUnderHeading,
 	insertSection,
 	insertSectionWithBlock,
 	writeSection,
@@ -363,6 +367,19 @@ interface PickerSpec {
 	numbered?: boolean;
 }
 
+/** A divider bar in the grid: its element, its group's card keys, a re-sync of its
+ * folded look, and — when it stands for a heading, not a group-by bucket — which. */
+interface SectionBar {
+	el: HTMLElement;
+	key: string;
+	title: string;
+	keys: string[];
+	sync: () => void;
+	heading?: { raw: string; line: number; level: number };
+	/** Nothing under the heading at all — the bar is the only place to drop a card. */
+	hollow: boolean;
+}
+
 export interface CardsViewState {
 	filePath?: string;
 	headingLevel?: number;
@@ -373,6 +390,7 @@ export interface CardsViewState {
 	starredOnly?: boolean;
 	taskFilter?: TaskFilter;
 	groupBy?: GroupBy;
+	sectionsReversed?: boolean;
 	calendarRange?: CalendarRange;
 	deck?: boolean;
 	/** Stickies: the heading line of the one card this view shows. */
@@ -396,6 +414,8 @@ export class SectionCardsView extends ItemView {
 	deckMode = false;
 	/** Group-by: divider bars over buckets of cards (per note, like the sort). */
 	groupBy: GroupBy = "none";
+	/** Divider bars last-first: the note's last heading (or bucket) leads the wall. */
+	sectionsReversed = false;
 	/** Tasks layout: which task states its cards show. */
 	taskFilter: TaskFilter = "all";
 	/** Calendar layout: how much of the calendar one screen holds — whole months
@@ -666,19 +686,28 @@ export class SectionCardsView extends ItemView {
 	/** Sections layout: the card groups in render order, one divider bar each. `key` is
 	 * the ancestor heading's raw line ("" for cards with no ancestor), `keys` the group's
 	 * card headingRaws. Rebuilt every refresh. */
-	private sectionGroups: { key: string; title: string; keys: string[] }[] = [];
+	private sectionGroups: { key: string; title: string; keys: string[]; line?: number; level?: number; total?: number }[] = [];
+	/** The divider bar being dragged onto another, to move its heading and all under it. */
+	private draggingBar: SectionBar | null = null;
+	/** The bar a dragged bar would land beside, marked on the side it would land. */
+	private barDropEl: HTMLElement | null = null;
+	/** The floating copy of the divider the wall is scrolled into, under the toolbar. */
+	private stickyBarEl: HTMLElement | null = null;
+	private stickyBarFrame = 0;
 	/** The bars currently in the grid, with their group's card keys — so filter and
 	 * hierarchy passes can hide a bar whose cards are all hidden. */
-	private sectionBars: { el: HTMLElement; keys: string[] }[] = [];
-	/** Collapsed Sections groups, keyed by ancestor heading raw. In-memory, per note. */
+	private sectionBars: SectionBar[] = [];
+	/** The empty divider bar a card drag is over, marked as where it would land. */
+	private sectionDropEl: HTMLElement | null = null;
+	/** The toolbar's collapse-all / expand-all button, while the bars show. */
+	private foldAllBtn: HTMLElement | null = null;
+	/** Folded divider groups, by bar key — the note's remembered set, reloaded per refresh. */
 	private collapsedSections = new Set<string>();
 	/** Cards whose action strip the user brought up from the bottom edge (its default)
 	 * to the top, by heading. A nudge to reach the line the strip covers, not a
 	 * preference: it lasts as long as the note is in view. */
 	private actionsTop = new Set<string>();
 	private actionsTopFile: string | null = null;
-	/** Which note's collapsed set is loaded; a different note starts expanded. */
-	private collapsedFile: string | null = null;
 	/** Open-task counts per parsed section. Sections are fresh objects every refresh,
 	 * so this invalidates itself; hierarchy column clicks between refreshes hit it. */
 	private taskCountCache = new WeakMap<Section, number>();
@@ -775,6 +804,7 @@ export class SectionCardsView extends ItemView {
 			starredOnly: state?.starredOnly,
 			taskFilter: state?.taskFilter,
 			groupBy: state?.groupBy,
+			sectionsReversed: state?.sectionsReversed,
 			calendarRange: state?.calendarRange,
 		});
 		this.applyStickyMode();
@@ -802,6 +832,7 @@ export class SectionCardsView extends ItemView {
 		this.starredOnly = resolved.starredOnly ?? false;
 		this.taskFilter = resolved.taskFilter ?? "all";
 		this.groupBy = resolved.groupBy ?? "none";
+		this.sectionsReversed = resolved.sectionsReversed ?? false;
 		this.calendarRange = resolved.calendarRange ?? "month";
 		this.calendarAnchor = null; // another note, another span: the anchor is re-picked
 		this.heatAnchor = null;
@@ -828,6 +859,7 @@ export class SectionCardsView extends ItemView {
 			starredOnly: this.starredOnly,
 			taskFilter: this.taskFilter,
 			groupBy: this.groupBy,
+			...(this.sectionsReversed ? { sectionsReversed: true } : {}),
 			calendarRange: this.calendarRange,
 		};
 	}
@@ -1171,6 +1203,7 @@ export class SectionCardsView extends ItemView {
 		// scroll position carried over from a wall layout, a scrollIntoView reaching past
 		// the inner scroller) would slide the toolbar up out of sight. Put it back.
 		this.registerDomEvent(this.contentEl, "scroll", () => this.pinPaneScroll());
+		this.registerDomEvent(this.contentEl, "scroll", () => this.queueStickyBar());
 		// The tab's own box never scrolls — but scrollIntoView reaches past the pane to
 		// any ancestor that can, overflow hidden or not. The Calendar's jump to today
 		// slid the whole view up that way, toolbar and all, out of the tab. Undo it.
@@ -1696,7 +1729,25 @@ export class SectionCardsView extends ItemView {
 		// A card dropped on the wall between or past the cards (beside the last column,
 		// say) reorders against the nearest card, as if dropped on its title bar.
 		this.registerDomEvent(this.gridEl, "dragover", (evt: DragEvent) => {
+			if (this.draggingBar) {
+				const at = this.barDragTarget(evt);
+				this.setBarDrop(at?.bar.el ?? null, at?.before ?? false);
+				if (!at) return;
+				evt.preventDefault();
+				if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
+				return;
+			}
 			const near = this.wallDropTarget(evt);
+			const bar = this.barDropTarget(evt, near);
+			if (bar) {
+				evt.preventDefault();
+				if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
+				this.clearBlockDropMarks();
+				this.setDropMarker(null, false);
+				this.setSectionDrop(bar.el);
+				return;
+			}
+			this.setSectionDrop(null);
 			if (!near) return;
 			evt.preventDefault();
 			if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
@@ -1704,8 +1755,44 @@ export class SectionCardsView extends ItemView {
 			this.setDropMarker(this.sortOrder === "doc" ? near.el : null, this.isDropBefore(evt, near.el));
 		});
 		this.registerDomEvent(this.gridEl, "drop", (evt: DragEvent) => {
+			if (this.draggingBar) {
+				const from = this.draggingBar;
+				const at = this.barDragTarget(evt);
+				const dropFile = this.getFile();
+				this.setBarDrop(null, false);
+				this.draggingBar = null;
+				if (!at || !dropFile || !from.heading || !at.bar.heading) return;
+				evt.preventDefault();
+				// The bars follow the note only in Document order; elsewhere "above that
+				// bar" names no place in the note.
+				if (this.sortOrder !== "doc") {
+					new SwitchToDocumentOrderModal(this.app, SORT_LABELS[this.sortOrder], async () => {
+						this.sortOrder = "doc";
+						this.rememberView();
+						await this.syncView();
+						this.app.workspace.requestSaveLayout();
+					}).open();
+					return;
+				}
+				// Reversed bars: above on the wall is below in the note.
+				void this.completeBarDrag(dropFile, from.heading, at.bar.heading, this.sectionsReversed ? !at.before : at.before);
+				return;
+			}
 			const near = this.wallDropTarget(evt);
 			const file = this.getFile();
+			const bar = this.barDropTarget(evt, near);
+			this.setSectionDrop(null);
+			if (bar?.heading && file && this.dragging) {
+				// Onto a heading's bar: the card (or the selection) moves in under it, at
+				// the end. A regrouping rather than a reorder, so it applies in any sort order.
+				evt.preventDefault();
+				const cards = this.draggingMany && this.draggingMany.length > 1 ? this.draggingMany : [this.dragging.section];
+				this.setDropMarker(null, false);
+				this.dragging = null;
+				this.draggingMany = null;
+				void this.completeDragUnderHeading(file, cards, bar.heading);
+				return;
+			}
 			if (!near || !file || !this.dragging) return;
 			evt.preventDefault();
 			const moved = this.dragging.section;
@@ -2527,6 +2614,23 @@ export class SectionCardsView extends ItemView {
 			return;
 		}
 		void this.completeDragMany(file, moved, target, before);
+	}
+
+	private async completeBarDrag(
+		file: TFile,
+		from: { raw: string; line: number },
+		to: { raw: string; line: number },
+		before: boolean,
+	): Promise<void> {
+		const ok = await moveHeadingInFile(this.app, file, this.headingLevel, from, to, before);
+		if (!ok) new Notice("Couldn't move — the file changed on disk.");
+		await this.refresh();
+	}
+
+	private async completeDragUnderHeading(file: TFile, moved: Section[], heading: { raw: string; line: number }): Promise<void> {
+		const ok = await moveSectionsUnderHeadingInFile(this.app, file, this.headingLevel, moved, heading);
+		if (!ok) new Notice("Couldn't move — the file changed on disk.");
+		await this.refresh();
 	}
 
 	private async completeDragMany(file: TFile, moved: Section[], target: Section, before: boolean): Promise<void> {
@@ -3990,6 +4094,7 @@ export class SectionCardsView extends ItemView {
 		// Every path that hides or reveals cards (filter, hierarchy, collapse) ends
 		// here, so the Sections divider bars sync their visibility in the same pass.
 		this.updateSectionBars();
+		this.queueStickyBar();
 
 		// Masonry spans only apply to the packed column layouts. The aligned grid wants
 		// real auto rows, and the sideways layout is a flex row, so clear any leftovers.
@@ -4569,10 +4674,12 @@ export class SectionCardsView extends ItemView {
 	}
 
 	/**
-	 * Sections layout: a full-width, clickable divider bar above each group of cards,
-	 * labeled with the group's ancestor heading. Spanning every column is also what
-	 * keeps the group's cards below their bar (as with the pinned rule). Clicking a
-	 * bar collapses or expands its group; collapsed state is in-memory, per note.
+	 * Sections layout: a full-width divider bar above each group of cards, labeled with
+	 * the group's ancestor heading (or group-by bucket). Spanning every column is also
+	 * what keeps the group's cards below their bar (as with the pinned rule). A click
+	 * folds or opens the group, remembered per note. A bar that stands for a heading
+	 * also takes dropped cards, adds a card with its "+", renames on a double-click of
+	 * its title, and drags onto another bar to move the heading with all under it.
 	 */
 	private insertSectionBars(): void {
 		const grid = this.gridEl;
@@ -4580,43 +4687,296 @@ export class SectionCardsView extends ItemView {
 		for (const old of Array.from(grid.querySelectorAll(".section-cards-section-bar"))) old.remove();
 		this.sectionBars = [];
 		for (const entry of this.cardEntries) entry.el.removeClass("is-section-hidden");
-		if (!this.sectionsActive()) return;
+		if (!this.sectionsActive()) {
+			this.syncStickyBar();
+			return;
+		}
 
-		for (const group of this.sectionGroups) {
-			const first = this.cardsByHeading.get(group.keys[0]);
-			if (!first) continue;
+		// Depth: how far below the shallowest heading shown this bar's heading sits.
+		const levels = this.sectionGroups.map((g) => g.level).filter((l): l is number => l !== undefined);
+		const top = levels.length ? Math.min(...levels) : 0;
+		// Last group first: a heading with no cards has no card of its own to sit above,
+		// so its bar goes in before whatever follows it (the next bar, or the wall's end).
+		let next: HTMLElement | null = null;
+		for (const group of [...this.sectionGroups].reverse()) {
+			const empty = !group.keys.length;
+			const first = empty ? null : this.cardsByHeading.get(group.keys[0]);
+			if (!empty && !first) continue;
+			const heading =
+				group.line !== undefined && group.level !== undefined ? { raw: group.key, line: group.line, level: group.level } : undefined;
 			const bar = createDiv({ cls: "section-cards-section-bar" });
-			const chevron = bar.createSpan({ cls: "section-cards-section-chevron" });
-			fastIcon(chevron, "chevron-down");
-			bar.createSpan({ cls: "section-cards-section-title", text: group.title });
-			bar.createSpan({ cls: "section-cards-section-count", text: String(group.keys.length) });
-			const sync = () => {
-				const collapsed = this.collapsedSections.has(group.key);
+			// No cards of its own: either nothing under it at all, or a parent whose
+			// cards sit under its sub-headings (counted, since those bars follow it).
+			const within = group.total ?? 0;
+			bar.toggleClass("is-empty", empty && !within);
+			bar.toggleClass("is-parent", empty && within > 0);
+			if (heading) bar.dataset.depth = String(Math.min(3, heading.level - top));
+			if (!empty) fastIcon(bar.createSpan({ cls: "section-cards-section-chevron" }), "chevron-down");
+			const titleEl = bar.createSpan({ cls: "section-cards-section-title", text: group.title });
+			const shown = empty ? within : group.keys.length;
+			const count = bar.createSpan({ cls: "section-cards-section-count", text: String(shown) });
+			count.setAttr("aria-label", `${shown === 1 ? "1 card" : `${shown} cards`}${empty && within ? " under its sub-headings" : ""}`);
+			const entry: SectionBar = { el: bar, key: group.key, title: group.title, keys: group.keys, sync: () => {}, heading, hollow: empty && !within };
+			entry.sync = () => {
+				const collapsed = !empty && this.collapsedSections.has(group.key);
 				bar.toggleClass("is-collapsed", collapsed);
 				bar.setAttr(
 					"aria-label",
-					collapsed ? "Expand this section's cards" : "Collapse this section's cards",
+					empty
+						? within
+							? "This heading's cards sit under its sub-headings"
+							: "No cards under this heading — drag a card here, or use +"
+						: collapsed
+							? "Expand this section's cards"
+							: "Collapse this section's cards",
 				);
 				for (const key of group.keys) {
 					this.cardsByHeading.get(key)?.el.toggleClass("is-section-hidden", collapsed);
 				}
 			};
-			sync();
-			bar.addEventListener("click", () => {
-				if (this.collapsedSections.has(group.key)) this.collapsedSections.delete(group.key);
-				else this.collapsedSections.add(group.key);
-				sync();
-				this.layoutMasonry();
+			entry.sync();
+			bar.addEventListener("click", (evt) => {
+				if (empty || (evt.target as HTMLElement).closest(".section-cards-section-add")) return;
+				this.setSectionsCollapsed([group.key], !this.collapsedSections.has(group.key));
 			});
-			grid.insertBefore(bar, first.el);
-			this.sectionBars.push({ el: bar, keys: group.keys });
+			bar.addEventListener("contextmenu", (evt) => this.openSectionBarMenu(evt, entry));
+			if (heading) {
+				const add = bar.createEl("button", { cls: "section-cards-section-add clickable-icon" });
+				fastIcon(add, "plus");
+				add.setAttr("aria-label", `New card under “${group.title}”`);
+				add.addEventListener("click", (evt) => {
+					evt.stopPropagation();
+					this.promptNewCardUnder(entry);
+				});
+				titleEl.addEventListener("dblclick", (evt) => {
+					evt.stopPropagation();
+					this.renameSectionBar(entry);
+				});
+				// Group-by buckets aside, a bar drags: the heading moves, with all under it.
+				bar.draggable = true;
+				bar.addEventListener("dragstart", (evt) => {
+					this.draggingBar = entry;
+					bar.addClass("is-dragging");
+					evt.dataTransfer?.setData("text/plain", group.title);
+					if (evt.dataTransfer) evt.dataTransfer.effectAllowed = "move";
+				});
+				bar.addEventListener("dragend", () => {
+					this.draggingBar = null;
+					bar.removeClass("is-dragging");
+					this.setBarDrop(null, false);
+				});
+			}
+			grid.insertBefore(bar, first ? first.el : next);
+			this.sectionBars.unshift(entry);
+			next = bar;
 		}
+		this.syncFoldAllButton();
+		this.syncStickyBar();
+	}
+
+	/** Fold or open divider groups, remember it for the note, and re-pack. */
+	private setSectionsCollapsed(keys: string[], collapsed: boolean): void {
+		for (const key of keys) {
+			if (collapsed) this.collapsedSections.add(key);
+			else this.collapsedSections.delete(key);
+		}
+		for (const bar of this.sectionBars) bar.sync();
+		this.syncFoldAllButton();
+		this.layoutMasonry();
+		if (!this.sticky) void this.plugin.setCollapsedDividers(this.currentPath(), [...this.collapsedSections], this.viewSettings());
+	}
+
+	/** Right-click on a divider bar: what the bar's own gestures do, by name. */
+	private openSectionBarMenu(evt: MouseEvent, bar: SectionBar): void {
+		evt.preventDefault();
+		evt.stopPropagation();
+		const file = this.getFile();
+		const menu = new Menu();
+		const heading = bar.heading;
+		if (heading && file) {
+			menu.addItem((item) => item.setTitle("New card here…").setIcon("plus").onClick(() => this.promptNewCardUnder(bar)));
+			menu.addItem((item) => item.setTitle("Rename heading…").setIcon("pencil").onClick(() => this.renameSectionBar(bar)));
+			menu.addItem((item) =>
+				item
+					.setTitle("Open in the note")
+					.setIcon("external-link")
+					.onClick(() => void this.plugin.revealSection(file, heading.line)),
+			);
+			menu.addSeparator();
+		}
+		const folding = this.sectionGroups.filter((g) => g.keys.length).map((g) => g.key);
+		if (bar.keys.length) {
+			const collapsed = this.collapsedSections.has(bar.key);
+			menu.addItem((item) =>
+				item
+					.setTitle(collapsed ? "Expand" : "Collapse")
+					.setIcon(collapsed ? "chevron-down" : "chevron-right")
+					.onClick(() => this.setSectionsCollapsed([bar.key], !collapsed)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle("Collapse all others")
+					.setIcon("fold-vertical")
+					.onClick(() => {
+						this.collapsedSections.delete(bar.key);
+						this.setSectionsCollapsed(
+							folding.filter((k) => k !== bar.key),
+							true,
+						);
+					}),
+			);
+		}
+		menu.addItem((item) => item.setTitle("Collapse all").setIcon("fold-vertical").onClick(() => this.setSectionsCollapsed(folding, true)));
+		menu.addItem((item) =>
+			item
+				.setTitle("Expand all")
+				.setIcon("unfold-vertical")
+				.onClick(() => this.setSectionsCollapsed([...this.collapsedSections], false)),
+		);
+		menu.showAtMouseEvent(evt);
+	}
+
+	/** Rename the heading a divider bar stands for — links follow, as for any heading. */
+	private renameSectionBar(bar: SectionBar): void {
+		const file = this.getFile();
+		if (!file || !bar.heading) return;
+		const title = bar.heading.raw.replace(/^#+\s*/, "").trim();
+		this.promptRenameHeading(
+			file,
+			{ title, level: bar.heading.level, headingLine: bar.heading.line, textStart: 0, textEnd: 0, children: [] },
+			bar.heading.raw,
+		);
+	}
+
+	/** A divider bar's "+": a new card at the end of that heading's cards, opened to edit. */
+	private promptNewCardUnder(bar: SectionBar): void {
+		const file = this.getFile();
+		const heading = bar.heading;
+		if (!file || !heading) return;
+		const hashes = "#".repeat(this.headingLevel);
+		new TextInputModal(this.app, `New card under “${bar.title}”`, "", "Create", (value) => {
+			const title = value.trim().replace(/^#+\s*/, "");
+			if (!title) return;
+			void (async () => {
+				const headingRaw = normalizeHeading(`${hashes} ${title}`, this.headingLevel);
+				const body = await this.plugin.loadTemplateBody(file.path, title);
+				const { ok, duplicate } = await insertSectionUnderHeading(this.app, file, headingRaw, heading, body ?? undefined);
+				if (!ok) new Notice("Couldn't add the card — the file changed on disk.");
+				else if (duplicate) new Notice(`A “${title}” heading already existed in ${file.basename} — added a second one.`);
+				// A new card in a folded group would be invisible: open the group for it.
+				if (ok && this.collapsedSections.has(bar.key)) {
+					this.collapsedSections.delete(bar.key);
+					void this.plugin.setCollapsedDividers(this.currentPath(), [...this.collapsedSections], this.viewSettings());
+				}
+				if (ok) this.pendingEditHeading = headingRaw;
+				await this.refresh();
+			})();
+		}).open();
+	}
+
+	/**
+	 * The divider the wall is scrolled into, floated under the toolbar: scrolled deep
+	 * into a long group, its bar is far above — this copy says which group it is, and
+	 * a click folds it (bringing its bar back into view). The next bar pushes the copy
+	 * up and out as it arrives. Not in the sideways Vertical layout, where a group's
+	 * bar stays beside its cards.
+	 */
+	private syncStickyBar(): void {
+		const hide = () => this.stickyBarEl?.addClass("is-hidden");
+		if (!this.sectionBars.length || this.layout === "vertical" || !this.gridEl?.isConnected || !this.gridEl.isShown()) return hide();
+		const host = this.containerEl.getBoundingClientRect();
+		const toolbar = this.toolbarEl?.getBoundingClientRect().bottom ?? this.contentEl.getBoundingClientRect().top;
+		const band = this.pinnedEl?.hasChildNodes() ? this.pinnedEl.getBoundingClientRect().bottom : 0;
+		const reference = Math.max(toolbar, band);
+		const shown = this.sectionBars.filter((b) => !b.el.hasClass("is-hidden"));
+		let current = -1;
+		for (let i = 0; i < shown.length; i++) if (shown[i].el.getBoundingClientRect().top < reference - 1) current = i;
+		const bar = shown[current];
+		// Nothing scrolled past, or the group has ended above the line (the wall's tail).
+		if (!bar || this.gridEl.getBoundingClientRect().bottom <= reference) return hide();
+		let el = this.stickyBarEl;
+		if (!el) {
+			el = this.stickyBarEl = this.containerEl.createDiv({ cls: "section-cards-section-sticky is-hidden" });
+			el.addEventListener("click", () => {
+				const key = el?.dataset.key;
+				const at = this.sectionBars.find((b) => b.key === key);
+				if (!at) return;
+				if (at.keys.length) this.setSectionsCollapsed([at.key], !this.collapsedSections.has(at.key));
+				at.el.scrollIntoView({ block: "center" });
+			});
+		}
+		// The headings above this one, outermost first: "Part › Chapter".
+		const trail: string[] = [];
+		let rank = bar.heading?.level ?? 0;
+		for (let i = current - 1; i >= 0 && rank > 1; i--) {
+			const up = shown[i].heading;
+			if (up && up.level < rank) {
+				trail.unshift(shown[i].title);
+				rank = up.level;
+			}
+		}
+		const label = [...trail, bar.title].join(" › ");
+		if (el.dataset.key !== bar.key || el.dataset.count !== String(bar.keys.length) || el.dataset.title !== label) {
+			el.empty();
+			el.dataset.key = bar.key;
+			el.dataset.count = String(bar.keys.length);
+			el.dataset.title = label;
+			if (bar.keys.length) fastIcon(el.createSpan({ cls: "section-cards-section-chevron" }), "chevron-down");
+			if (trail.length) el.createSpan({ cls: "section-cards-section-trail", text: `${trail.join(" › ")} ›` });
+			el.createSpan({ cls: "section-cards-section-title", text: bar.title });
+			el.createSpan({ cls: "section-cards-section-count", text: String(bar.keys.length) });
+			el.setAttr("aria-label", `In “${bar.title}” — click to fold it`);
+		}
+		el.removeClass("is-hidden");
+		const grid = this.gridEl.getBoundingClientRect();
+		const nextTop = shown[current + 1]?.el.getBoundingClientRect().top ?? Infinity;
+		const topPx = Math.min(reference, nextTop - el.offsetHeight);
+		el.setCssStyles({ top: `${topPx - host.top}px`, left: `${grid.left - host.left}px`, width: `${grid.width}px` });
+	}
+
+	/** Scrolling moves the floating divider; once per frame is plenty. */
+	private queueStickyBar(): void {
+		if (this.stickyBarFrame) return;
+		this.stickyBarFrame = this.contentEl.win.requestAnimationFrame(() => {
+			this.stickyBarFrame = 0;
+			this.syncStickyBar();
+		});
+	}
+
+	/** Whether every divider group is folded — what the toolbar button undoes. */
+	private allSectionsCollapsed(): boolean {
+		const folding = this.sectionGroups.filter((g) => g.keys.length);
+		return folding.length > 0 && folding.every((g) => this.collapsedSections.has(g.key));
+	}
+
+	/** The toolbar's fold button: collapse every divider group, or — once they all are —
+	 * expand them again. The same per-note state the bars' own clicks keep. */
+	private toggleAllSections(): void {
+		const folding = this.sectionGroups.filter((g) => g.keys.length).map((g) => g.key);
+		this.setSectionsCollapsed(folding, !this.allSectionsCollapsed());
+	}
+
+	/** The fold button offers whichever of the two still has something to do. */
+	private syncFoldAllButton(): void {
+		const btn = this.foldAllBtn;
+		if (!btn || !btn.isConnected) return;
+		const expand = this.allSectionsCollapsed();
+		SectionCardsView.setIconOr(btn, expand ? "unfold-vertical" : "fold-vertical", expand ? "chevrons-up-down" : "chevrons-down-up");
+		btn.setAttr("aria-label", expand ? "Expand all dividers" : "Collapse all dividers");
 	}
 
 	/** A bar whose cards are all hidden (filtered out, or off the hierarchy branch)
 	 * hides with them, instead of stacking up as a run of empty dividers. */
 	private updateSectionBars(): void {
+		// A heading with no cards keeps its bar — unless a filter is narrowing the wall,
+		// where an empty bar would only be noise among the matches.
+		let narrowed: boolean | null = null;
 		for (const { el, keys } of this.sectionBars) {
+			if (!keys.length) {
+				narrowed ??= this.cardEntries.some((entry) => entry.el.hasClass("is-filtered-out"));
+				el.toggleClass("is-hidden", narrowed);
+				continue;
+			}
 			const anyVisible = keys.some((key) => {
 				const card = this.cardsByHeading.get(key)?.el;
 				return !!card && !card.hasClass("is-filtered-out") && !card.hasClass("is-hier-hidden");
@@ -5393,6 +5753,33 @@ export class SectionCardsView extends ItemView {
 						this.app.workspace.requestSaveLayout();
 					});
 				},
+			});
+		}
+
+		// Divider bars showing (the Divider view mode, or a group-by): fold or unfold
+		// every group at once, and flip the bars' order so the last one leads.
+		this.foldAllBtn = null;
+		if (this.sectionsActive()) {
+			const foldBtn = cluster.createEl("button", { cls: "section-cards-icon-btn section-cards-foldall-btn" });
+			foldBtn.addEventListener("click", () => this.toggleAllSections());
+			this.foldAllBtn = foldBtn;
+			this.syncFoldAllButton();
+
+			const orderBtn = cluster.createEl("button", { cls: "section-cards-icon-btn section-cards-divorder-btn" });
+			SectionCardsView.setIconOr(orderBtn, "arrow-down-up", "arrow-up-down");
+			orderBtn.toggleClass("is-active", this.sectionsReversed);
+			orderBtn.setAttr(
+				"aria-label",
+				this.sectionsReversed ? "Divider order: reversed (click to restore)" : "Reverse the divider order: last divider first",
+			);
+			orderBtn.addEventListener("click", () => {
+				this.sectionsReversed = !this.sectionsReversed;
+				this.rememberView();
+				this.buildToolbar();
+				void this.refresh().then(() => {
+					this.revealSelection(); // the groups moved; keep the selected card on screen
+					this.app.workspace.requestSaveLayout();
+				});
 			});
 		}
 
@@ -7123,6 +7510,7 @@ export class SectionCardsView extends ItemView {
 		this.starredOnly = false;
 		this.taskFilter = "all";
 		this.groupBy = "none";
+		this.sectionsReversed = false;
 		this.deckMode = false;
 	}
 
@@ -7524,12 +7912,10 @@ export class SectionCardsView extends ItemView {
 		// its newest section; within a group the sort applies unchanged.
 		this.sectionGroups = [];
 		if (this.sectionsActive()) {
-			if (this.collapsedFile !== file.path) {
-				this.collapsedFile = file.path;
-				this.collapsedSections.clear();
-			}
+			// Folded groups are remembered per note, like folded cards.
+			this.collapsedSections = new Set(this.plugin.getCollapsedDividers(file.path));
 			// Group-by buckets take the bars over from the ancestor headings.
-			const grouped =
+			let grouped =
 				this.groupBy !== "none"
 					? groupCards(ordered.slice(pinnedCount), this.groupBy, {
 							emoji: starEmoji,
@@ -7537,12 +7923,20 @@ export class SectionCardsView extends ItemView {
 							detect,
 							todayIso: mo().format("YYYY-MM-DD"),
 						})
-					: groupByAncestor(ordered.slice(pinnedCount), parseAncestorHeadings(lines, this.headingLevel));
+					: groupByAncestor(
+							ordered.slice(pinnedCount),
+							parseAncestorHeadings(lines, this.headingLevel),
+							ordered.map((s) => s.headingLine),
+						);
+			if (this.sectionsReversed) grouped = reverseGroups(grouped);
 			ordered = [...ordered.slice(0, pinnedCount), ...grouped.flatMap((g) => g.sections)];
 			this.sectionGroups = grouped.map((g) => ({
 				key: g.key,
 				title: g.title,
 				keys: g.sections.map((s) => s.headingRaw),
+				line: g.line,
+				level: g.level,
+				total: g.total,
 			}));
 			// Ancestor-less cards leading the wall read as a preamble — no divider.
 			if (this.sectionGroups[0]?.key === "") this.sectionGroups.shift();
@@ -8534,6 +8928,7 @@ export class SectionCardsView extends ItemView {
 			}
 		});
 		card.addEventListener("dragend", () => {
+			this.setSectionDrop(null);
 			card.removeClass("is-dragging");
 			if (this.draggingMany) {
 				for (const e of this.cardEntries) e.el.removeClass("is-dragging");
@@ -11842,6 +12237,72 @@ export class SectionCardsView extends ItemView {
 		return best;
 	}
 
+	/** The divider bar a card drag is aimed at: any heading's bar under the pointer, or
+	 * an empty one nearer the pointer than the nearest card is — a heading with no cards
+	 * has no card to drop beside, so its bar is the only way in. */
+	private barDropTarget(evt: DragEvent, near: CardEntry | null): SectionBar | null {
+		if (!this.dragging || this.draggingBlock || this.deckMode || this.layoutOwnsPlacement()) return null;
+		const over = evt.target as HTMLElement | null;
+		if (!over || over.closest(".section-card")) return null;
+		const under = over.closest(".section-cards-section-bar");
+		if (under) return this.sectionBars.find((b) => b.el === under && b.heading) ?? null;
+		const dist = (r: DOMRect) => {
+			const dx = Math.max(r.left - evt.clientX, 0, evt.clientX - r.right);
+			const dy = Math.max(r.top - evt.clientY, 0, evt.clientY - r.bottom);
+			return dx * dx + dy * dy;
+		};
+		let best: SectionBar | null = null;
+		let bestDist = near ? dist(near.el.getBoundingClientRect()) : Infinity;
+		for (const bar of this.sectionBars) {
+			if (!bar.heading || !bar.hollow || bar.el.hasClass("is-hidden")) continue;
+			const d = dist(bar.el.getBoundingClientRect());
+			if (d < bestDist) {
+				bestDist = d;
+				best = bar;
+			}
+		}
+		return best;
+	}
+
+	/** Where a dragged divider bar would land: beside the bar whose group the pointer is
+	 * in — before it over the leading half of the bar itself, after it over the rest of
+	 * the bar or over its cards. Null over its own group (nothing to do there). */
+	private barDragTarget(evt: DragEvent): { bar: SectionBar; before: boolean } | null {
+		const from = this.draggingBar;
+		const bars = this.sectionBars.filter((b) => b.heading && !b.el.hasClass("is-hidden"));
+		if (!from || !bars.length) return null;
+		const sideways = this.layout === "vertical";
+		const at = sideways ? evt.clientX : evt.clientY;
+		const span = (el: HTMLElement) => {
+			const r = el.getBoundingClientRect();
+			return sideways ? [r.left, r.right] : [r.top, r.bottom];
+		};
+		let hit = bars[0];
+		let before = true;
+		for (const bar of bars) {
+			const [start, end] = span(bar.el);
+			if (at < start) break;
+			hit = bar;
+			before = at < (start + end) / 2;
+		}
+		if (hit === from) return null;
+		return { bar: hit, before };
+	}
+
+	private setBarDrop(el: HTMLElement | null, before: boolean): void {
+		if (this.barDropEl && this.barDropEl !== el) this.barDropEl.removeClass("sc-bar-drop-before", "sc-bar-drop-after");
+		this.barDropEl = el;
+		if (!el) return;
+		el.toggleClass("sc-bar-drop-before", before);
+		el.toggleClass("sc-bar-drop-after", !before);
+	}
+
+	private setSectionDrop(el: HTMLElement | null): void {
+		if (this.sectionDropEl && this.sectionDropEl !== el) this.sectionDropEl.removeClass("is-drop-target");
+		this.sectionDropEl = el;
+		el?.addClass("is-drop-target");
+	}
+
 	private isDropBefore(evt: DragEvent, card: HTMLElement): boolean {
 		const rect = card.getBoundingClientRect();
 		// Horizontal flows top-to-bottom (one card per row); everything else row-major.
@@ -11857,6 +12318,7 @@ export class SectionCardsView extends ItemView {
 		}
 		this.dropMarker = card;
 		if (!card) return;
+		this.setSectionDrop(null); // over a card now, not a bar
 		card.toggleClass("sc-drop-before", before);
 		card.toggleClass("sc-drop-after", !before);
 	}

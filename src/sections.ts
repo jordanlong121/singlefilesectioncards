@@ -604,6 +604,11 @@ export interface SectionGroup {
 	key: string;
 	title: string;
 	sections: Section[];
+	/** The ancestor heading's line and rank; absent on the preamble and on buckets. */
+	line?: number;
+	level?: number;
+	/** On a heading with no cards of its own: how many sit under its sub-headings. */
+	total?: number;
 }
 
 /**
@@ -612,8 +617,10 @@ export interface SectionGroup {
  * the order of their first card, so the active sort decides which group leads;
  * within a group the given order is unchanged. Duplicate ancestor text stays two
  * groups (grouping is by line) but shares one collapse key (the raw line).
+ * Given `allCardLines` — every card's heading line, pinned ones included — headings
+ * with no cards anywhere under them come back too, as empty groups.
  */
-export function groupByAncestor(sections: Section[], ancestors: AncestorHeading[]): SectionGroup[] {
+export function groupByAncestor(sections: Section[], ancestors: AncestorHeading[], allCardLines?: number[]): SectionGroup[] {
 	const groups = new Map<number, SectionGroup>();
 	for (const section of sections) {
 		let parent: AncestorHeading | undefined;
@@ -627,12 +634,54 @@ export function groupByAncestor(sections: Section[], ancestors: AncestorHeading[
 				key: parent?.raw ?? "",
 				title: parent ? parent.title || "(untitled)" : "(no parent heading)",
 				sections: [],
+				line: parent?.line,
+				level: parent?.level,
 			};
 			groups.set(parent?.line ?? -1, group);
 		}
 		group.sections.push(section);
 	}
-	return [...groups.values()];
+	if (!allCardLines) return [...groups.values()];
+
+	// With the note's card lines given, a heading with no cards of its own still gets a
+	// group, empty: its bar shows the note's whole outline, and where a new card would
+	// go. `total` counts the cards under its sub-headings — zero for a heading that
+	// holds nothing at all, more for a part whose cards all sit in its chapters.
+	// Each lands in front of the first group under it, else after the group of the
+	// nearest heading above it in the note.
+	const placed = [...groups.entries()].map(([line, group]) => ({ line, group }));
+	ancestors.forEach((a, i) => {
+		if (groups.has(a.line)) return;
+		let end = Infinity;
+		for (let j = i + 1; j < ancestors.length; j++) {
+			if (ancestors[j].level <= a.level) {
+				end = ancestors[j].line;
+				break;
+			}
+		}
+		const total = allCardLines.filter((line) => line > a.line && line < end).length;
+		const group = { key: a.raw, title: a.title || "(untitled)", sections: [], line: a.line, level: a.level, total };
+		// A part leads its own chapters, wherever the sort has put them.
+		const child = placed.findIndex((p) => p.line > a.line && p.line < end);
+		if (child >= 0) {
+			placed.splice(child, 0, { line: a.line, group });
+			return;
+		}
+		let after = -1;
+		placed.forEach((p, at) => {
+			if (p.line < a.line && (after < 0 || p.line > placed[after].line)) after = at;
+		});
+		placed.splice(after + 1, 0, { line: a.line, group });
+	});
+	return placed.map((p) => p.group);
+}
+
+/** The divider groups last-first — a book's newest chapter on top. Cards keep their
+ * order inside a group, and the ancestor-less preamble (key "") stays in the lead: it
+ * has no bar of its own, so anywhere else it would read as part of the group above it. */
+export function reverseGroups(groups: SectionGroup[]): SectionGroup[] {
+	const preamble = groups.filter((g) => g.key === "");
+	return [...preamble, ...groups.filter((g) => g.key !== "").reverse()];
 }
 
 /** First line of a section's body: the unfiled card has no heading line to skip. */

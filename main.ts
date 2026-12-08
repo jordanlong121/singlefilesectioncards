@@ -722,6 +722,7 @@ export default class SectionCardsPlugin extends Plugin {
 				starredOnly: false,
 				taskFilter: stored?.taskFilter ?? "all",
 				groupBy: stored?.groupBy ?? "none",
+				...(stored?.sectionsReversed ? { sectionsReversed: true } : {}),
 			});
 			await this.openCardsView(file.path, undefined, "new");
 			return;
@@ -929,6 +930,7 @@ export default class SectionCardsPlugin extends Plugin {
 			(current.starredOnly ?? false) === (view.starredOnly ?? false) &&
 			(current.taskFilter ?? "all") === (view.taskFilter ?? "all") &&
 			(current.groupBy ?? "none") === (view.groupBy ?? "none") &&
+			(current.sectionsReversed ?? false) === (view.sectionsReversed ?? false) &&
 			(current.calendarRange ?? "month") === (view.calendarRange ?? "month")
 		) {
 			return;
@@ -1014,6 +1016,11 @@ export default class SectionCardsPlugin extends Plugin {
 		const flippedAt = entry.flipped?.indexOf(oldRaw) ?? -1;
 		if (entry.flipped && flippedAt >= 0) {
 			entry.flipped[flippedAt] = newRaw;
+			changed = true;
+		}
+		const dividerAt = entry.collapsedDividers?.indexOf(oldRaw) ?? -1;
+		if (entry.collapsedDividers && dividerAt >= 0) {
+			entry.collapsedDividers[dividerAt] = newRaw;
 			changed = true;
 		}
 		const collapsedAt = entry.collapsed?.indexOf(oldRaw) ?? -1;
@@ -1356,6 +1363,24 @@ export default class SectionCardsPlugin extends Plugin {
 	/** The cards of a note collapsed to their title bars, by heading line. */
 	getCollapsed(path: string): string[] {
 		return this.settings.perFile?.[path]?.collapsed ?? [];
+	}
+
+	/** A note's folded divider groups, by bar key. */
+	getCollapsedDividers(path: string): string[] {
+		return this.settings.perFile?.[path]?.collapsedDividers ?? [];
+	}
+
+	/** Remember which divider groups are folded. The view has already folded them. */
+	async setCollapsedDividers(path: string, keys: string[], base: ViewSettings): Promise<void> {
+		if (!path) return;
+		const list = this.getCollapsedDividers(path);
+		if (list.length === keys.length && list.every((k) => keys.includes(k))) return;
+		this.settings.perFile = this.settings.perFile ?? {};
+		const current = this.settings.perFile[path] ?? { ...base };
+		if (keys.length) current.collapsedDividers = [...keys];
+		else delete current.collapsedDividers;
+		this.settings.perFile[path] = current;
+		await this.saveSettings();
 	}
 
 	/** Remember (or forget) that a card is collapsed. The view has already folded it. */

@@ -195,6 +195,8 @@ const VIEW_LABELS: [RegExp, string][] = [
 	[/^(hierarchy|sections)$/, "View mode change"],
 	[/^(starredOnly|taskFilter|hideFutureDates|hidePastDates)$/, "Filter change"],
 	[/^groupBy$/, "Grouping change"],
+	[/^sectionsReversed$/, "Divider order change"],
+	[/^collapsedDividers$/, "Divider fold"],
 	[/^(customGrid|imagesGrid|linksGrid|planner)$/, "Card placement"],
 	[/^(savedLayouts|activeSavedLayout)$/, "Saved layout change"],
 	[/Zoom$/, "Zoom change"],

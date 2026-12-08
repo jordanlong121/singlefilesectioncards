@@ -1,4 +1,4 @@
-import { parseSections, sortSections, applyPinned, insertIntoSection, insertAfterBlock, insertionLine, detectDirection, normalizeHeading, isTodayTitle, titleHasDate, applyTemplatePlaceholders, toggleTaskLine, taskLineIndexes, resolveViewSettings, wheelDeltaToPixels, canScrollVertically, splitLinktext, pickHeadingLevel, planCardReuse, trimTrailingBlankLines, sectionDeleteRange, computeTabEdit, moveSection, EditorHistory, sectionBlocks, movableBlocks, moveBlock, moveBlockBetween, rectsCollide, findFreeSpot, snapRect, sectionFromEdited, unfiledSection, parseCards, UNFILED_KEY, propertiesSection, propertiesMarkdown, PROPERTIES_KEY, parseYamlProperties, setYamlProperty, yamlScalar, removeBlock, bodyForRender, hexToTriplet, normalizePalette, PALETTE_PRESETS, contrastForeground, parseAncestorHeadings, hierarchyColumnItems, HIER_GAP_KEY, openTaskCount, headingLevelsIn, groupByAncestor, blockStarred, toggleStarInLine, sectionHasStar, starInfo, titleToIso, dateHeadingLevel, titleDetectDate, mergeSections, retitledDateTitle, backgroundLightLayer, backgroundDesatLayer, gradientStops, gradientCss, gradientEndpoints , imageLinksIn, imageLinkSpans, urlLinksIn, heatmapDays, heatmapStreaks, deckExcerpt, sortTasksLayout, firstBodyTag, sectionTaskCount, splitCardFaces, flipMarkerLine, pickNearViewport, dueTaskSummary, groupCards, plannerBlockKey, plannerCards, wholeNoteSection, parsePeriod, shiftPeriod, formatPeriod, detectLevelSetup, alphanumericCompare, bareMonthIndex, firstDueTaskIndex, plannerColumnSplit, plannerCardWeight, structuredNoteMarkdown, structuredPlacements, structuredTitles, STRUCTURED_FORMATS, structuredNoteContent, headingsOnlyFormat, presetFromNote, levelCoverage, snapshotCanvasLayout, applyCanvasLayout, canvasLayoutEquals } from "./.tmp/main.js";
+import { parseSections, sortSections, applyPinned, insertIntoSection, insertAfterBlock, insertionLine, detectDirection, normalizeHeading, isTodayTitle, titleHasDate, applyTemplatePlaceholders, toggleTaskLine, taskLineIndexes, resolveViewSettings, wheelDeltaToPixels, canScrollVertically, splitLinktext, pickHeadingLevel, planCardReuse, trimTrailingBlankLines, sectionDeleteRange, computeTabEdit, moveSection, moveSectionUnderHeading, moveHeadingRange, EditorHistory, sectionBlocks, movableBlocks, moveBlock, moveBlockBetween, rectsCollide, findFreeSpot, snapRect, sectionFromEdited, unfiledSection, parseCards, UNFILED_KEY, propertiesSection, propertiesMarkdown, PROPERTIES_KEY, parseYamlProperties, setYamlProperty, yamlScalar, removeBlock, bodyForRender, hexToTriplet, normalizePalette, PALETTE_PRESETS, contrastForeground, parseAncestorHeadings, hierarchyColumnItems, HIER_GAP_KEY, openTaskCount, headingLevelsIn, groupByAncestor, reverseGroups, blockStarred, toggleStarInLine, sectionHasStar, starInfo, titleToIso, dateHeadingLevel, titleDetectDate, mergeSections, retitledDateTitle, backgroundLightLayer, backgroundDesatLayer, gradientStops, gradientCss, gradientEndpoints , imageLinksIn, imageLinkSpans, urlLinksIn, heatmapDays, heatmapStreaks, deckExcerpt, sortTasksLayout, firstBodyTag, sectionTaskCount, splitCardFaces, flipMarkerLine, pickNearViewport, dueTaskSummary, groupCards, plannerBlockKey, plannerCards, wholeNoteSection, parsePeriod, shiftPeriod, formatPeriod, detectLevelSetup, alphanumericCompare, bareMonthIndex, firstDueTaskIndex, plannerColumnSplit, plannerCardWeight, structuredNoteMarkdown, structuredPlacements, structuredTitles, STRUCTURED_FORMATS, structuredNoteContent, headingsOnlyFormat, presetFromNote, levelCoverage, snapshotCanvasLayout, applyCanvasLayout, canvasLayoutEquals } from "./.tmp/main.js";
 import fs from "fs";
 import { fileURLToPath } from "url";
 
@@ -584,6 +584,59 @@ t("moveSection returns null for no-op or out-of-range moves", () => {
   assert.equal(moveSection(L(T3), 3, 1, 2), null);      // before its own successor
   assert.equal(moveSection(L(T3), 3, 5, 0), null);
   assert.equal(moveSection(L(T3), 3, 0, 9), null);
+});
+
+const CH = "## Ch 1\n\n### s11\na\n\n### s12\nb\n\n## Ch 2\n\n### s21\nc\n\n### s22\nd";
+
+t("moveSection after a chapter's last card stays in that chapter (issue #6)", () => {
+  const out = moveSection(L(CH), 3, 0, 2, true);        // s11 after s12
+  assert.equal(out.join("\n"), "## Ch 1\n\n### s12\nb\n\n### s11\na\n\n## Ch 2\n\n### s21\nc\n\n### s22\nd");
+  const up = moveSection(L(CH), 3, 3, 2, true);         // s22 after s12: up into chapter 1
+  assert.equal(up.join("\n"), "## Ch 1\n\n### s11\na\n\n### s12\nb\n\n### s22\nd\n\n## Ch 2\n\n### s21\nc");
+  const end = moveSection(L(CH), 3, 0, 4, true);        // s11 after the note's last card
+  assert.equal(end.join("\n"), "## Ch 1\n\n### s12\nb\n\n## Ch 2\n\n### s21\nc\n\n### s22\nd\n\n### s11\na");
+});
+
+t("moveSection across a chapter heading: neighbours by index can still be a real move", () => {
+  const down = moveSection(L(CH), 3, 1, 2);             // s12 before s21: into chapter 2
+  assert.equal(down.join("\n"), "## Ch 1\n\n### s11\na\n\n## Ch 2\n\n### s12\nb\n\n### s21\nc\n\n### s22\nd");
+  const up = moveSection(L(CH), 3, 2, 2, true);         // s21 after s12: into chapter 1
+  assert.equal(up.join("\n"), "## Ch 1\n\n### s11\na\n\n### s12\nb\n\n### s21\nc\n\n## Ch 2\n\n### s22\nd");
+  assert.equal(moveSection(L(CH), 3, 1, 2, true), null); // s12 after itself
+  assert.equal(moveSection(L(CH), 3, 0, 1, true), null);
+  assert.equal(moveSection(L(CH), 3, 1, 1, true), null); // s12 after s11: where it is
+});
+
+t("moveSectionUnderHeading: a card lands at the end of what the heading holds", () => {
+  const note = "# one\n\n## a\n1\n\n## b\n2\n\n# two\n\n# three\nnote\n\n# four\n\n## c\n3";
+  const into = moveSectionUnderHeading(L(note), 2, 0, 8);    // a under the empty "two"
+  assert.equal(into.join("\n"), "# one\n\n## b\n2\n\n# two\n\n## a\n1\n\n# three\nnote\n\n# four\n\n## c\n3");
+  const text = moveSectionUnderHeading(L(note), 2, 2, 10);   // c up under "three", below its own text
+  assert.equal(text.join("\n"), "# one\n\n## a\n1\n\n## b\n2\n\n# two\n\n# three\nnote\n\n## c\n3\n\n# four");
+  const last = moveSectionUnderHeading(L(note), 2, 0, 13);   // a under "four": after its last card
+  assert.equal(last.join("\n"), "# one\n\n## b\n2\n\n# two\n\n# three\nnote\n\n# four\n\n## c\n3\n\n## a\n1");
+  assert.equal(moveSectionUnderHeading(L(note), 2, 1, 0), null, "b is already the last card under one");
+  assert.equal(moveSectionUnderHeading(L(note), 2, 9, 0), null);
+});
+
+t("moveHeadingRange: a heading moves with everything under it", () => {
+  const note = "intro\n\n# one\n\n## a\n1\n\n# two\n\n# three\n\n## c\n3";
+  const j = (x) => x && x.join("\n");
+  assert.equal(j(moveHeadingRange(L(note), 2, 9, 2, true)), "intro\n\n# three\n\n## c\n3\n\n# one\n\n## a\n1\n\n# two");
+  assert.equal(j(moveHeadingRange(L(note), 2, 2, 9, false)), "intro\n\n# two\n\n# three\n\n## c\n3\n\n# one\n\n## a\n1");
+  assert.equal(j(moveHeadingRange(L(note), 2, 2, 7, false)), "intro\n\n# two\n\n# one\n\n## a\n1\n\n# three\n\n## c\n3");
+  assert.equal(moveHeadingRange(L(note), 2, 2, 7, true), null, "one is already right before two");
+  assert.equal(moveHeadingRange(L(note), 2, 7, 2, false), null, "two is already right after one");
+  assert.equal(moveHeadingRange(L(note), 2, 2, 2, true), null);
+  assert.equal(moveHeadingRange(L(note), 2, 4, 9, true), null, "a card-level heading is not a divider");
+  // Two ranks of dividers: a part never lands inside another part, and a chapter
+  // dragged after a part's own cards lands in front of that part's first chapter.
+  const deep = "# p1\n\n### s0\n\n## c1\n\n### s1\n\n## c2\n\n### s2\n\n# p2\n\n## c3\n\n### s3";
+  assert.equal(moveHeadingRange(L(deep), 3, 12, 4, true), null, "p2 onto a chapter of p1: the next part boundary is where it already is");
+  assert.equal(j(moveHeadingRange(L(deep), 3, 12, 0, true)), "# p2\n\n## c3\n\n### s3\n\n# p1\n\n### s0\n\n## c1\n\n### s1\n\n## c2\n\n### s2");
+  assert.equal(j(moveHeadingRange(L(deep), 3, 14, 0, false)), "# p1\n\n### s0\n\n## c3\n\n### s3\n\n## c1\n\n### s1\n\n## c2\n\n### s2\n\n# p2");
+  assert.equal(j(moveHeadingRange(L(deep), 3, 4, 8, false)), "# p1\n\n### s0\n\n## c2\n\n### s2\n\n## c1\n\n### s1\n\n# p2\n\n## c3\n\n### s3");
+  assert.equal(moveHeadingRange(L(deep), 3, 0, 4, true), null, "a part can't move into itself");
 });
 
 // ---------- calendar: drop on a day ----------
@@ -1534,6 +1587,39 @@ t("groupByAncestor: groups follow their first card's order; no ancestor means ke
   const pre = unfiledSection(HIER_NOTE, "Unfiled");
   const withPre = groupByAncestor([pre, ...parseSections(HIER_NOTE, 3)], heads);
   assert.equal(withPre[0].key, "", "the preamble card has no ancestor");
+});
+
+t("groupByAncestor with the card lines: headings holding no cards get empty groups, in place", () => {
+  const note = L("# one\n## a\n## b\n# two\n# three\n## c\n# four\n## sub\ntext\n# five");
+  const cards = parseSections(note, 2);
+  const lines = cards.map((s) => s.headingLine);
+  const heads = parseAncestorHeadings(note, 2);
+  assert.deepEqual(groupByAncestor(cards, heads).map((g) => g.title), ["one", "three", "four"], "without the lines, as before");
+  const groups = groupByAncestor(cards, heads, lines);
+  assert.deepEqual(groups.map((g) => [g.title, g.sections.length]), [["one", 2], ["two", 0], ["three", 1], ["four", 1], ["five", 0]]);
+  const desc = groupByAncestor(sortSections(cards, "desc"), heads, lines);
+  assert.deepEqual(desc.map((g) => g.title), ["four", "five", "three", "one", "two"], "an empty group follows the heading above it");
+  // A heading whose cards all sit under sub-headings leads them, with their count; an
+  // empty sub-heading shows too, and a card that is pinned (not in the list) still counts.
+  const deep = L("# part\n## ch1\n### s1\n## ch2\n# empty part\n## empty ch");
+  const dc = parseSections(deep, 3);
+  const dh = parseAncestorHeadings(deep, 3);
+  assert.deepEqual(groupByAncestor(dc, dh, dc.map((s) => s.headingLine)).map((g) => [g.title, g.total]), [["part", 1], ["ch1", undefined], ["ch2", 0], ["empty part", 0], ["empty ch", 0]]);
+  assert.deepEqual(groupByAncestor([], dh, dc.map((s) => s.headingLine)).map((g) => g.title), ["part", "ch1", "ch2", "empty part", "empty ch"]);
+});
+
+t("reverseGroups: bars run last-first, in-group order kept, the preamble still leads", () => {
+  const heads = parseAncestorHeadings(HIER_NOTE, 3);
+  const groups = groupByAncestor(parseSections(HIER_NOTE, 3), heads);
+  const reversed = reverseGroups(groups);
+  assert.deepEqual(reversed.map((g) => g.title), groups.map((g) => g.title).reverse());
+  assert.deepEqual(reversed[reversed.length - 1].sections, groups[0].sections, "cards keep their order inside a group");
+  const pre = unfiledSection(HIER_NOTE, "Unfiled");
+  const withPre = reverseGroups(groupByAncestor([pre, ...parseSections(HIER_NOTE, 3)], heads));
+  assert.equal(withPre[0].key, "", "the bar-less preamble stays first");
+  assert.deepEqual(withPre.slice(1).map((g) => g.title), groups.map((g) => g.title).reverse());
+  assert.equal(resolveViewSettings({ sectionsReversed: true }, {}, { layout: "grid", headingLevel: 2, sortOrder: "doc" }).sectionsReversed, true);
+  assert.equal(resolveViewSettings(undefined, {}, { layout: "grid", headingLevel: 2, sortOrder: "doc" }).sectionsReversed, undefined);
 });
 
 

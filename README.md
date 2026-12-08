@@ -329,8 +329,23 @@ The toolbar's **View mode** toggle groups cards by the headings above the card l
 wall layouts (Grid, Grid Aligned, Tight, Tasks Only, Vertical, and Horizontal). The
 toggle leaves the toolbar on the layouts that place cards themselves or draw the whole note. **Hierarchy** adds drill-down columns on the left — click
 a heading to see its branch, with card and open-task counts per row. **Dividers** keeps one
-wall, split by a collapsible bar per ancestor heading; the count at the bar's right end shows
-the group's size. In either mode, `,` and `.` step to the previous/next heading — switching the
+wall, split by a bar per heading above the card level, indented by heading rank so the bars read
+as the note's outline. Every heading gets a bar: one with no cards shows a count of 0, and a
+heading whose cards all sit under its sub-headings shows their total.
+
+- **Fold** a group with a click on its bar; folded groups are remembered per note. The toolbar's
+  **Collapse all** folds or opens every group, and **Reverse the divider order** puts the last
+  bar first (in document order, the newest chapter on top), also remembered per note.
+- **Drop a card on a bar** to move it to the end of that heading — the way into a heading that
+  has no cards yet, and into a folded one.
+- **+** on a bar (shown on hover) adds a card under that heading.
+- **Drag a bar** onto another to move the heading with everything under it (Document order).
+- **Double-click a bar's title** to rename the heading; links to it follow. Right-click a bar
+  for these and for Collapse all others.
+- Scrolled deep into a group, a copy of its bar stays under the toolbar and names where you
+  are; a click folds the group.
+
+In either mode, `,` and `.` step to the previous/next heading — switching the
 selected column row in Hierarchy, scrolling the previous/next bar to the top in Dividers.
 
 ![Hierarchy](screenshots/hierarchy.png)
@@ -354,7 +369,8 @@ The toolbar's **Group** dropdown puts divider bars over buckets of cards instead
 headings: **Tag** (a card's first `#tag`), **Date** (the heading's date, else the latest date in
 the body — Upcoming, Today, Yesterday, This week, This month, Older), **Open tasks** (6+, 3–5,
 1–2, none), **Stars**, or **Length** (long, medium, short). Cards keep the active sort inside a
-bucket; click a bar to collapse its bucket. The choice is remembered per note, like the sort.
+bucket; click a bar to collapse its bucket, or use the toolbar's collapse-all and divider-order
+buttons. The choice is remembered per note, like the sort.
 
 ## Nesting a card
 
