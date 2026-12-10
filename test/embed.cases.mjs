@@ -14,6 +14,7 @@ import {
 	parseSections,
 	clampEmbedZoom,
 	EMBED_VIEWS,
+	hasEmbedBlock,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
@@ -137,4 +138,11 @@ t("embed: zoom is a whole percent kept in range, and unwritten at 100", () => {
 	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nzoom: tiny").zoom, 100);
 	assert.strictEqual(clampEmbedZoom(10), 50);
 	assert.ok(!formatEmbedSpec(spec()).includes("zoom:"));
+});
+
+t("embed: a note counts as holding an embed only for a real block", () => {
+	assert.ok(hasEmbedBlock(host));
+	assert.ok(!hasEmbedBlock("Talks about section-card blocks, has none."));
+	assert.ok(!hasEmbedBlock("````md\n```section-card\nfile: A\nheading: B\n```\n````"));
+	assert.ok(!hasEmbedBlock("```js\nconst x = 'section-card';\n```"));
 });

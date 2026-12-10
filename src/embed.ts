@@ -203,6 +203,11 @@ export function embedBlocks(lines: string[]): EmbedBlock[] {
 	return out;
 }
 
+/** Whether a note's text holds at least one embed block. */
+export function hasEmbedBlock(text: string): boolean {
+	return text.includes(EMBED_LANG) && embedBlocks(text.split(/\r?\n/)).length > 0;
+}
+
 /** Rewrite a note's embed blocks: `change` returns a block's new spec, or null to leave
  * the block exactly as written. */
 export function rewriteEmbeds(text: string, change: (spec: EmbedSpec) => EmbedSpec | null): string {

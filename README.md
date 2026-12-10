@@ -508,6 +508,10 @@ scrolling sideways). The choice is saved in the block as `view: grid` and so on.
 and its H2 sections become the cards; the text above the first of them stays on top. Each
 small card is edited with a click and has its own short toolbar and color.
 
+A note that holds an embed is never reopened as cards automatically (the **Reopen
+remembered notes as cards** setting skips it), so its embeds show; **Open as cards** still
+works on request.
+
 Renaming or moving the note, or renaming the heading from this plugin, updates the blocks
 that point at it. A heading renamed by typing in the note isn't followed — the embed then
 offers **Choose a section…**. When several headings share a title, `nth: 2` picks the second.

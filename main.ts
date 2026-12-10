@@ -39,7 +39,7 @@ import { SectionCardsSettingTab } from "./src/settings-tab";
 import { StructuredNoteModal, StructuredSpec, specFormat, structuredNoteContent, structuredPlacements, structuredNotePath } from "./src/structured";
 import { SectionCardsView } from "./src/view";
 import { DashSidebarView, VIEW_TYPE_DASH_SIDEBAR } from "./src/dashsidebar";
-import { EMBED_LANG, SectionEmbed, type EmbedSpec, insertSectionEmbed, rewriteEmbeds, followFileRename, followHeadingRename, resolveEmbedFile } from "./src/embed";
+import { EMBED_LANG, hasEmbedBlock, SectionEmbed, type EmbedSpec, insertSectionEmbed, rewriteEmbeds, followFileRename, followHeadingRename, resolveEmbedFile } from "./src/embed";
 import { NoteHistory, setNoteRecorder, changedViewKeys, viewChangeLabel, type NoteChange } from "./src/history";
 
 export * from "./src/settings";
@@ -370,7 +370,8 @@ export default class SectionCardsPlugin extends Plugin {
 			}),
 		);
 
-		// With the setting on, a note that has a remembered cards view opens as cards:
+		// With the setting on, a note that has a remembered cards view opens as cards
+		// (unless it holds a section embed — see below):
 		// the markdown leaf that just opened it is swapped to this plugin's view. The
 		// swap is deferred a tick — replacing the view from inside file-open re-enters
 		// the workspace mid-open. revealSection sets skipAutoOpen so the link button's
@@ -403,14 +404,23 @@ export default class SectionCardsPlugin extends Plugin {
 				if (this.deliberateEditor.get(leaf) === file.path) return;
 				const target = leaf;
 				window.setTimeout(() => {
-					const v = target.view;
-					if (!(v instanceof MarkdownView) || v.file?.path !== file.path) return;
-					if (!this.getStoredView(file.path)) return; // forgotten meanwhile
-					void target.setViewState({
-						type: VIEW_TYPE_SECTION_CARDS,
-						active: true,
-						state: { filePath: file.path },
-					});
+					void (async () => {
+						const stillHere = (): boolean => {
+							const v = target.view;
+							return v instanceof MarkdownView && v.file?.path === file.path;
+						};
+						if (!stillHere()) return;
+						// A note that embeds a section of another note is one to read as a
+						// note: as cards its embeds would be code blocks inside the cards.
+						if (hasEmbedBlock(await this.app.vault.cachedRead(file))) return;
+						if (!stillHere()) return; // the tab moved on while the note was read
+						if (!this.getStoredView(file.path)) return; // forgotten meanwhile
+						void target.setViewState({
+							type: VIEW_TYPE_SECTION_CARDS,
+							active: true,
+							state: { filePath: file.path },
+						});
+					})();
 				}, 0);
 			}),
 		);
