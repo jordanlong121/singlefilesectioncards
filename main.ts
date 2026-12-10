@@ -1929,6 +1929,8 @@ export default class SectionCardsPlugin extends Plugin {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_SECTION_CARDS)) {
 			if (leaf.view instanceof SectionCardsView) void leaf.view.refresh();
 		}
+		// Embeds show the cards' colors too (they redraw only if something they show changed).
+		for (const embed of this.embeds) void embed.refresh();
 	}
 
 	/** Refresh every view with card reuse switched off, so bodies re-render from scratch. */

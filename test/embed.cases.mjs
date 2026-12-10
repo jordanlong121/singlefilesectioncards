@@ -10,14 +10,16 @@ import {
 	followHeadingRename,
 	markNestedEmbeds,
 	embedBlockText,
+	embedSubsections,
+	parseSections,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, style: "card", showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, style: "card", view: "text", showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
-	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
+	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid" }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
 		assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(s)), s);
 	}
 });
@@ -93,4 +95,31 @@ t("embed: nested blocks are told what they sit inside, and say so when read", ()
 	const marked = markNestedEmbeds(body, ["A.md#2:Goals:1"]);
 	assert.deepStrictEqual(embedBlocks(marked.split("\n"))[0].spec.chain, ["A.md#2:Goals:1"]);
 	assert.strictEqual(markNestedEmbeds("no blocks", ["x"]), "no blocks");
+});
+
+t("embed: the view is read leniently and defaults to the text as written", () => {
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: Vertical").view, "vertical");
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: row").view, "horizontal");
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: nonsense").view, "text");
+	assert.ok(!formatEmbedSpec(spec()).includes("view:"));
+});
+
+const tree = ["# One", "intro", "", "### early", "e", "", "## A", "a", "### A1", "a1", "", "## B", "```", "## not a heading", "```", "", "# Two", "## C", "c"];
+
+t("embed: sub-sections are the shallowest headings under the section, and stop at its end", () => {
+	const one = parseSections(tree, 1)[0];
+	const subs = embedSubsections(tree, one, 1);
+	assert.strictEqual(subs.level, 2);
+	assert.deepStrictEqual(subs.sections.map((s) => s.title), ["A", "B"]);
+	// A deeper heading ahead of the first sub-section stays with the text above them.
+	assert.strictEqual(subs.preamble, "intro\n\n### early\ne");
+	assert.strictEqual(subs.sections[0].body, "a\n### A1\na1");
+	assert.ok(subs.sections[1].body.includes("## not a heading"));
+});
+
+t("embed: a section with nothing headed under it has no sub-sections", () => {
+	const c = parseSections(tree, 2).find((s) => s.title === "C");
+	assert.strictEqual(embedSubsections(tree, c, 2), null);
+	const a = parseSections(tree, 2).find((s) => s.title === "A");
+	assert.deepStrictEqual(embedSubsections(tree, a, 2).sections.map((s) => s.title), ["A1"]);
 });

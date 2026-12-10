@@ -18,8 +18,9 @@ import {
 	prepareFuzzySearch,
 } from "obsidian";
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
-import { CARD_COLORS } from "./settings";
-import { Section, HEADING_RE, stepFence, parseSections, headingLevelsIn, mo, deckExcerpt } from "./sections";
+import { CARD_COLORS, DECK_ICON, resolveViewSettings } from "./settings";
+import { fastIcon } from "./icons";
+import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt } from "./sections";
 import { bodyForRender, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
 import { toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
 import { processNote } from "./history";
@@ -34,6 +35,18 @@ export const EMBED_LANG = "section-card";
 
 export type EmbedStyle = "card" | "text";
 
+/** How the section's own sub-sections are laid out: as written (plain text, headings and
+ * all), or each as a small card in a grid, a sideways row, or a stack. */
+export type EmbedView = "text" | "grid" | "horizontal" | "vertical";
+
+/** The views, in menu order, with their names. */
+export const EMBED_VIEWS: [EmbedView, string][] = [
+	["text", "As written"],
+	["grid", "Grid"],
+	["horizontal", "Horizontal"],
+	["vertical", "Vertical"],
+];
+
 /** What one embed block says. */
 export interface EmbedSpec {
 	/** The source note: a vault path (what the picker writes), or a bare note name. */
@@ -45,6 +58,7 @@ export interface EmbedSpec {
 	/** Which of several same-titled headings at that level, 1-based. */
 	nth: number;
 	style: EmbedStyle;
+	view: EmbedView;
 	/** Whether the heading itself is shown above the text. */
 	showTitle: boolean;
 	/** The embeds this one is rendered inside, outermost first — written only into the
@@ -63,7 +77,7 @@ const unquote = (value: string): string => {
 /** Read a block's `key: value` lines. Unknown keys are ignored; anything missing takes
  * its default, so a hand-written block needs only `file:` and `heading:`. */
 export function parseEmbedSpec(source: string): EmbedSpec {
-	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, style: "card", showTitle: true, chain: [] };
+	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, style: "card", view: "text", showTitle: true, chain: [] };
 	let level = 0;
 	for (const line of source.split(/\r?\n/)) {
 		const m = /^\s*([A-Za-z_]+)\s*:\s*(.*?)\s*$/.exec(line);
@@ -91,6 +105,10 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 		} else if (key === "level") level = Number(value.replace(/^h/i, "")) || 0;
 		else if (key === "nth") spec.nth = Math.max(1, Math.floor(Number(value)) || 1);
 		else if (key === "style") spec.style = /^(text|plain|inline)$/i.test(value) ? "text" : "card";
+		else if (key === "view") {
+			const v = value.toLowerCase();
+			spec.view = v === "grid" ? "grid" : /^(horizontal|row)$/.test(v) ? "horizontal" : /^(vertical|column|stack)$/.test(v) ? "vertical" : "text";
+		}
 		else if (key === "title") spec.showTitle = !/^(hide|hidden|no|off|false)$/i.test(value);
 	}
 	if (!spec.level && level >= 1 && level <= 6) spec.level = level;
@@ -102,6 +120,7 @@ export function formatEmbedSpec(spec: EmbedSpec): string {
 	const out = [`file: ${spec.file}`, `heading: ${spec.level ? "#".repeat(spec.level) + " " : ""}${spec.title}`];
 	if (spec.nth > 1) out.push(`nth: ${spec.nth}`);
 	out.push(`style: ${spec.style}`);
+	if (spec.view !== "text") out.push(`view: ${spec.view}`);
 	if (!spec.showTitle) out.push("title: hide");
 	if (spec.chain.length) out.push(`_chain: ${JSON.stringify(spec.chain)}`);
 	return out.join("\n");
@@ -115,6 +134,27 @@ export function findEmbedSection(lines: string[], spec: EmbedSpec): { section: S
 		if (same.length) return { section: same[Math.min(spec.nth, same.length) - 1], level };
 	}
 	return null;
+}
+
+/** A section's own sub-sections: the shallowest heading level found under it. */
+export interface EmbedSubsections {
+	level: number;
+	/** The text between the section's heading and its first sub-section. */
+	preamble: string;
+	sections: Section[];
+}
+
+/** The sub-sections of `section` (a section at `level` of a note's `lines`), or null
+ * when nothing under it has a heading. */
+export function embedSubsections(lines: string[], section: Section, level: number): EmbedSubsections | null {
+	const inside = (line: number): boolean => line > section.headingLine && line < section.endLine;
+	const ranks = parseAncestorHeadings(lines, 7).filter((h) => inside(h.line) && h.level > level).map((h) => h.level);
+	if (!ranks.length) return null;
+	const sub = Math.min(...ranks);
+	const sections = parseSections(lines, sub).filter((s) => inside(s.headingLine));
+	if (!sections.length) return null;
+	const preamble = trimTrailingBlankLines(lines.slice(section.headingLine + 1, sections[0].headingLine).join("\n"));
+	return { level: sub, preamble, sections };
 }
 
 /** One embed block among a note's lines. */
@@ -374,6 +414,7 @@ export function specFromPick(pick: SectionPick, from?: EmbedSpec): EmbedSpec {
 		title: pick.section.title,
 		nth: pick.nth,
 		style: from?.style ?? "card",
+		view: from?.view ?? "text",
 		showTitle: from?.showTitle ?? true,
 		chain: [],
 	};
@@ -403,10 +444,22 @@ interface EditSession {
 	leave(): void;
 }
 
+/** Something in an embed that is edited, added to, and colored as one: the embedded
+ * section itself, or one of its sub-sections drawn as a small card. */
+interface EmbedUnit {
+	section: Section;
+	level: number;
+	/** What wears the editing ring: the embed's root, or the sub-card. */
+	frame: HTMLElement;
+	/** Where the section's text is drawn, and where its editor opens. */
+	body: HTMLElement;
+	sub: boolean;
+}
+
 /** What Obsidian draws for a task line — the boxes whose order names the line. */
 const TASK_BOX = "input[type=checkbox]";
-/** Clicks on these keep their own meaning instead of opening the embed's menu. */
-const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer";
+/** Clicks on these keep their own meaning instead of opening the editor. */
+const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer, .sfsc-embed-toolbar";
 
 /** One rendered embed block. */
 export class SectionEmbed extends MarkdownRenderChild {
@@ -414,8 +467,10 @@ export class SectionEmbed extends MarkdownRenderChild {
 	file: TFile | null = null;
 	private readonly app: App;
 	private readonly spec: EmbedSpec;
-	private section: Section | null = null;
-	private level = 0;
+	/** The embedded section, and then its sub-sections when they are drawn as cards. */
+	private units: EmbedUnit[] = [];
+	/** The heading level of the section's sub-sections (0 when it has none). */
+	private subLevel = 0;
 	private root: HTMLElement | null = null;
 	private renderScope: Component | null = null;
 	private renderSeq = 0;
@@ -476,7 +531,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 		}
 		const text = await this.app.vault.cachedRead(file);
 		if (seq !== this.renderSeq || this.session) return;
-		const found = findEmbedSection(text.split(/\r?\n/), spec);
+		const lines = text.split(/\r?\n/);
+		const found = findEmbedSection(lines, spec);
 		if (!found) {
 			this.showProblem(`“${spec.title}” isn't a heading in ${file.basename}.`);
 			return;
@@ -491,40 +547,78 @@ export class SectionEmbed extends MarkdownRenderChild {
 			return;
 		}
 		const { section, level } = found;
-		this.section = section;
-		this.level = level;
-		const saved = this.plugin.settings.perFile?.[file.path]?.colors?.[section.headingRaw];
-		const color = saved && CARD_COLORS.some(([name]) => name === saved) ? saved : "";
-		const shown = [file.path, section.raw, color].join("\u0000");
-		if (!force && shown === this.shownKey && this.root?.isConnected) return;
+		const below = embedSubsections(lines, section, level);
+		const subs = spec.view !== "text" ? below : null;
+		const colors = this.plugin.getCardColors(file.path);
+		const colorOf = (headingRaw: string): string => {
+			const saved = colors[headingRaw];
+			return saved && CARD_COLORS.some(([name]) => name === saved) ? saved : "";
+		};
+		const shown = [file.path, section.raw, colorOf(section.headingRaw), ...(subs?.sections.map((s) => colorOf(s.headingRaw)) ?? [])].join("\u0000");
+		if (!force && shown === this.shownKey && this.root?.isConnected) {
+			// Same text, but the lines may have moved: the units keep their places.
+			this.units[0].section = section;
+			subs?.sections.forEach((s, i) => {
+				if (this.units[i + 1]) this.units[i + 1].section = s;
+			});
+			return;
+		}
 
 		const card = spec.style === "card";
+		const chain = [...spec.chain, key];
 		const root = createDiv({ cls: `sfsc-embed is-${spec.style}` });
-		if (card && color) root.setAttr("data-sfsc-color", color);
 		const scope = new Component();
 		this.addChild(scope);
-		if (spec.showTitle) {
-			if (card) {
-				const header = root.createDiv({ cls: "sfsc-embed-header" });
-				header.createDiv({ cls: "sfsc-embed-title", text: section.title || "(untitled)" });
-				header.createDiv({ cls: "sfsc-embed-source", text: file.basename });
-			} else {
+		const draw = async (markdown: string, into: HTMLElement): Promise<void> => {
+			await MarkdownRenderer.render(this.app, bodyForRender(markNestedEmbeds(markdown, chain)), into, file.path, scope);
+		};
+
+		const color = colorOf(section.headingRaw);
+		if (card && color) root.setAttr("data-sfsc-color", color);
+		let toolbarHost: HTMLElement;
+		if (spec.showTitle && card) {
+			const header = root.createDiv({ cls: "sfsc-embed-header" });
+			header.createDiv({ cls: "sfsc-embed-title", text: section.title || "(untitled)" });
+			header.createDiv({ cls: "sfsc-embed-source", text: file.basename });
+			toolbarHost = header.createDiv({ cls: "sfsc-embed-toolbar" });
+		} else {
+			// No title bar to sit in: the toolbar floats over the top right corner.
+			toolbarHost = root.createDiv({ cls: "sfsc-embed-toolbar is-floating" });
+			if (spec.showTitle) {
 				const heading = root.createDiv({ cls: "sfsc-embed-heading" });
 				await MarkdownRenderer.render(this.app, section.headingRaw, heading, file.path, scope);
 			}
 		}
 		const body = root.createDiv({ cls: "sfsc-embed-body" });
-		if (section.body.trim()) {
-			const markdown = markNestedEmbeds(section.body, [...spec.chain, key]);
-			await MarkdownRenderer.render(this.app, bodyForRender(markdown), body, file.path, scope);
-		} else {
-			body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
+		const main: EmbedUnit = { section, level, frame: root, body, sub: false };
+		const units = [main];
+		const ownText = subs ? subs.preamble : section.body;
+		if (ownText.trim()) await draw(ownText, body);
+		else if (!subs) body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
+
+		if (subs) {
+			const holder = root.createDiv({ cls: `sfsc-embed-subs is-${spec.view}` });
+			for (const sub of subs.sections) {
+				const frame = holder.createDiv({ cls: "sfsc-embed-sub" });
+				const subColor = colorOf(sub.headingRaw);
+				if (subColor) frame.setAttr("data-sfsc-color", subColor);
+				const header = frame.createDiv({ cls: "sfsc-embed-sub-header" });
+				header.createDiv({ cls: "sfsc-embed-sub-title", text: sub.title || "(untitled)" });
+				const subBody = frame.createDiv({ cls: "sfsc-embed-sub-body" });
+				if (sub.body.trim()) await draw(sub.body, subBody);
+				const unit: EmbedUnit = { section: sub, level: subs.level, frame, body: subBody, sub: true };
+				this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
+				units.push(unit);
+			}
 		}
 		if (seq !== this.renderSeq || this.session) {
 			this.removeChild(scope);
 			return;
 		}
-		this.wire(root, body);
+		this.buildToolbar(toolbarHost, main);
+		this.units = units;
+		this.subLevel = below?.level ?? 0;
+		this.wire(root);
 		this.swap(root, scope);
 		this.shownKey = shown;
 	}
@@ -538,7 +632,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 	}
 
 	private showProblem(message: string): void {
-		this.section = null;
+		this.units = [];
+		this.subLevel = 0;
 		this.shownKey = "";
 		const root = createDiv({ cls: "sfsc-embed is-problem" });
 		root.createDiv({ cls: "sfsc-embed-problem", text: message });
@@ -560,21 +655,55 @@ export class SectionEmbed extends MarkdownRenderChild {
 		this.swap(root, null);
 	}
 
-	private wire(root: HTMLElement, body: HTMLElement): void {
-		const mine = (evt: Event): HTMLElement | null => {
-			const target = evt.target instanceof HTMLElement ? evt.target : null;
-			return target && target.closest(".sfsc-embed") === root ? target : null;
+	/**
+	 * A unit's buttons — the embed's counterpart of a card's action strip. The embedded
+	 * section gets the full set; a sub-card (edited with a click, like its parent) the
+	 * short one that fits its narrower title bar.
+	 */
+	private buildToolbar(host: HTMLElement, unit: EmbedUnit): void {
+		const file = this.file;
+		if (!file) return;
+		const button = (icon: string, label: string, run: (evt: MouseEvent) => void): void => {
+			const btn = host.createEl("button", { cls: "sfsc-embed-tool clickable-icon" });
+			fastIcon(btn, icon);
+			btn.setAttr("aria-label", label);
+			btn.addEventListener("click", (evt) => {
+				evt.preventDefault();
+				evt.stopPropagation();
+				run(evt);
+			});
 		};
+		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
+		button("plus", "Quick add", () => this.quickAdd(unit));
+		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
+		if (!unit.sub && !this.nested) button("layout-grid", "How the sub-sections appear", (evt) => this.openViewMenu(evt));
+		button("external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
+		if (!unit.sub) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit.section.headingRaw));
+		button("more-horizontal", "More", (evt) => this.openMenu(evt, unit));
+	}
+
+	/** The unit a click landed in: a sub-card, else the embedded section. Null for a
+	 * click that belongs to an embed nested inside this one. */
+	private unitAt(evt: Event): { target: HTMLElement; unit: EmbedUnit } | null {
+		const target = evt.target instanceof HTMLElement ? evt.target : null;
+		if (!target || !this.units.length || target.closest(".sfsc-embed") !== this.root) return null;
+		const frame = target.closest(".sfsc-embed-sub");
+		return { target, unit: this.units.find((u) => u.sub && u.frame === frame) ?? this.units[0] };
+	}
+
+	private wire(root: HTMLElement): void {
+		// A click opens the editor on what was clicked — the section, or one sub-card.
 		root.addEventListener("click", (evt) => {
-			const target = mine(evt);
-			if (!target || root.hasClass("is-editing")) return;
+			const hit = this.unitAt(evt);
+			if (!hit || this.session) return;
+			const { target, unit } = hit;
 			const box = target.closest<HTMLInputElement>(TASK_BOX);
-			if (box && body.contains(box)) {
+			if (box && unit.body.contains(box)) {
 				// The box is this embed's to answer: Obsidian's own handler would look for
 				// the task in the note being read, where the line isn't.
 				evt.preventDefault();
 				evt.stopPropagation();
-				void this.toggleTask(body, box);
+				void this.toggleTask(unit, box);
 				return;
 			}
 			if (target.closest(OWN_CLICK)) return;
@@ -583,50 +712,54 @@ export class SectionEmbed extends MarkdownRenderChild {
 			if (selection && !selection.isCollapsed && root.contains(selection.anchorNode)) return;
 			evt.preventDefault();
 			evt.stopPropagation();
-			this.openMenu(evt);
+			this.startEditing(unit);
 		});
 		root.addEventListener("contextmenu", (evt) => {
-			const target = mine(evt);
-			if (!target || root.hasClass("is-editing")) return;
-			if (target.closest("a")) return; // links keep their own menu
+			const hit = this.unitAt(evt);
+			if (!hit || this.session) return;
+			if (hit.target.closest("a")) return; // links keep their own menu
 			evt.preventDefault();
 			evt.stopPropagation();
-			this.openMenu(evt);
+			this.openMenu(evt, hit.unit);
 		});
 	}
 
-	/** The boxes that stand for this section's task lines, in line order — not those of
-	 * a quoted task, an embedded note, or an embed nested in this one. */
-	private taskBoxes(body: HTMLElement): HTMLInputElement[] {
-		return Array.from(body.querySelectorAll<HTMLInputElement>(TASK_BOX)).filter(
+	/** The boxes that stand for a unit's task lines, in line order — not those of a
+	 * quoted task, an embedded note, or an embed nested in this one. */
+	private taskBoxes(unit: EmbedUnit): HTMLInputElement[] {
+		return Array.from(unit.body.querySelectorAll<HTMLInputElement>(TASK_BOX)).filter(
 			(box) => !box.closest(".internal-embed, blockquote") && box.closest(".sfsc-embed") === this.root,
 		);
 	}
 
-	private async toggleTask(body: HTMLElement, box: HTMLInputElement): Promise<void> {
+	private async toggleTask(unit: EmbedUnit, box: HTMLInputElement): Promise<void> {
 		const file = this.file;
-		const section = this.section;
-		if (!file || !section) return;
-		const nth = this.taskBoxes(body).indexOf(box);
+		if (!file) return;
+		// With sub-cards drawn, the section's own body shows only the text above them —
+		// whose tasks are still the section's first, so the count holds either way.
+		const nth = this.taskBoxes(unit).indexOf(box);
 		if (nth < 0) return;
+		const { section, level } = unit;
 		const settings = this.plugin.settings;
 		// Tasks' own toggle knows recurrence and its done-date settings; ours is the fallback.
 		const api = settings.tasksToggle ? this.plugin.tasksApi() : null;
 		const checked = api
-			? await toggleTaskWithTasksApi(this.app, file, this.level, section, nth, api)
-			: await toggleTaskInFile(this.app, file, this.level, section, nth, mo().format("YYYY-MM-DD"), settings.taskDoneDate);
+			? await toggleTaskWithTasksApi(this.app, file, level, section, nth, api)
+			: await toggleTaskInFile(this.app, file, level, section, nth, mo().format("YYYY-MM-DD"), settings.taskDoneDate);
 		if (checked === null) new Notice("Couldn't find that task in the note — reloading.");
 		await this.render(true);
 	}
 
-	private openMenu(evt: MouseEvent): void {
+	/** The right-click menu, and the toolbar's "More". */
+	private openMenu(evt: MouseEvent, unit: EmbedUnit): void {
 		const file = this.file;
-		const section = this.section;
-		if (!file || !section) return;
+		if (!file) return;
+		const { section } = unit;
 		const menu = new Menu();
-		menu.addItem((item) => item.setTitle("Edit").setIcon("pencil").onClick(() => this.startEditing()));
-		menu.addItem((item) => item.setTitle("Quick add…").setIcon("plus").onClick(() => this.quickAdd()));
-		menu.addItem((item) => item.setTitle("Rename heading…").setIcon("text-cursor-input").onClick(() => this.promptRename()));
+		menu.addItem((item) => item.setTitle("Edit").setIcon("pencil").onClick(() => this.startEditing(unit)));
+		menu.addItem((item) => item.setTitle("Quick add…").setIcon("plus").onClick(() => this.quickAdd(unit)));
+		menu.addItem((item) => item.setTitle("Rename heading…").setIcon("text-cursor-input").onClick(() => this.promptRename(unit)));
+		menu.addItem((item) => item.setTitle("Color…").setIcon("palette").onClick(() => this.openColorMenu(evt, unit)));
 		menu.addItem((item) =>
 			item
 				.setTitle("Copy text")
@@ -639,7 +772,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 		menu.addItem((item) =>
 			item
 				.setTitle("Open as cards")
-				.setIcon("layout-grid")
+				.setIcon(DECK_ICON)
 				.onClick(() => void this.plugin.openCardsView(file.path, section.headingRaw)),
 		);
 		menu.addItem((item) =>
@@ -648,7 +781,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 				.setIcon("external-link")
 				.onClick(() => void this.plugin.revealSection(file, section.headingLine)),
 		);
-		if (!this.nested) {
+		if (!unit.sub && !this.nested) {
 			menu.addSeparator();
 			const card = this.spec.style === "card";
 			menu.addItem((item) =>
@@ -663,8 +796,63 @@ export class SectionEmbed extends MarkdownRenderChild {
 					.setIcon("heading")
 					.onClick(() => void this.updateBlock({ ...this.spec, showTitle: !this.spec.showTitle })),
 			);
+			menu.addItem((item) => item.setTitle("Sub-sections view…").setIcon("layout-grid").onClick(() => this.openViewMenu(evt)));
 			this.addBlockItems(menu);
 		}
+		menu.showAtMouseEvent(evt);
+	}
+
+	/** How the section's sub-sections appear: as written, or as cards in a layout. */
+	private openViewMenu(evt: MouseEvent): void {
+		const menu = new Menu();
+		if (!this.subLevel) {
+			menu.addItem((item) => item.setTitle("This section has no sub-headings to lay out").setDisabled(true));
+		} else {
+			menu.addItem((item) => item.setTitle(`Show the H${this.subLevel} sections`).setDisabled(true));
+			for (const [view, name] of EMBED_VIEWS) {
+				menu.addItem((item) =>
+					item
+						.setTitle(name)
+						.setChecked(this.spec.view === view)
+						.onClick(() => {
+							if (view !== this.spec.view) void this.updateBlock({ ...this.spec, view });
+						}),
+				);
+			}
+		}
+		menu.showAtMouseEvent(evt);
+	}
+
+	/** The card colors — the same ones, kept in the same place, as the note's cards. */
+	private openColorMenu(evt: MouseEvent, unit: EmbedUnit): void {
+		const file = this.file;
+		if (!file) return;
+		const headingRaw = unit.section.headingRaw;
+		const current = this.plugin.getCardColors(file.path)[headingRaw];
+		const palette = this.plugin.palette();
+		const set = (color: string | null): void => {
+			const base = resolveViewSettings(this.plugin.settings.perFile?.[file.path], {}, this.plugin.settings);
+			void this.plugin.setCardColor(file.path, headingRaw, color, base);
+		};
+		const menu = new Menu();
+		CARD_COLORS.forEach(([name], i) => {
+			menu.addItem((item) => {
+				const title = createFragment();
+				title.createSpan({ cls: `sfsc-swatch sfsc-swatch-${name}` });
+				title.appendText(palette[i].label);
+				item
+					.setTitle(title)
+					.setChecked(current === name)
+					.onClick(() => set(name));
+			});
+		});
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle("No color")
+				.setChecked(!current)
+				.onClick(() => set(null)),
+		);
 		menu.showAtMouseEvent(evt);
 	}
 
@@ -752,25 +940,24 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (!ok) stale();
 	}
 
-	private quickAdd(): void {
+	private quickAdd(unit: EmbedUnit): void {
 		const file = this.file;
-		const section = this.section;
-		if (!file || !section) return;
+		const { section, level } = unit;
+		if (!file) return;
 		const { flipEnabled, flipMarker } = this.plugin.settings;
 		const marker = flipEnabled ? flipMarker : "";
 		const hasBack = !!marker && flipMarkerLine(section.body.split("\n"), marker) >= 0;
 		new QuickAddModal(this.plugin, section.title || "(untitled)", hasBack, async (text, where) => {
-			const ok = await quickAddToSection(this.app, file, this.level, section, text, where, marker);
+			const ok = await quickAddToSection(this.app, file, level, section, text, where, marker);
 			if (!ok) new Notice("Couldn't find that section — the note changed on disk.");
 			await this.render(true);
 		}).open();
 	}
 
-	private promptRename(): void {
+	private promptRename(unit: EmbedUnit): void {
 		const file = this.file;
-		const section = this.section;
-		const level = this.level;
-		if (!file || !section) return;
+		const { section, level } = unit;
+		if (!file) return;
 		new TextInputModal(this.app, "Rename heading", section.title, "Rename", (value) => {
 			const title = value.trim();
 			if (!title || title === section.title) return;
@@ -792,25 +979,23 @@ export class SectionEmbed extends MarkdownRenderChild {
 				await this.plugin.renameCardKey(file.path, section.headingRaw, newHeading);
 				// This block, and any other that names the heading, is rewritten to follow it.
 				await this.plugin.embedsFollowHeading(file, level, section.title, title, section.headingLine);
+				await this.render(true);
 			})();
 		}).open();
 	}
 
-	/** Swap the rendered text for an editor holding the section's body; the heading stays
-	 * above it, as it does on a card. */
-	private startEditing(): void {
+	/** Swap a unit's rendered text for an editor holding its body; the heading stays above
+	 * it, as it does on a card. Editing the embedded section itself while its sub-sections
+	 * are drawn as cards takes them into the editor too — they are part of its text. */
+	private startEditing(unit: EmbedUnit): void {
 		const file = this.file;
-		const level = this.level;
 		const root = this.root;
-		const section = this.section;
-		if (!file || !section || !root || this.session) return;
-		const bodyEl = root.querySelector<HTMLElement>(":scope > .sfsc-embed-body");
-		if (!bodyEl) return;
+		if (!file || !root || this.session) return;
+		const { section, level, frame, body: bodyEl } = unit;
 		const title = section.title || "(untitled)";
-		root.addClass("is-editing");
-		if (this.renderScope) this.removeChild(this.renderScope);
-		this.renderScope = null;
+		frame.addClass("is-editing");
 		bodyEl.empty();
+		if (!unit.sub) root.querySelector(":scope > .sfsc-embed-subs")?.remove();
 
 		// Padded with a newline so typing starts on a fresh line; trimmed back off on save.
 		const initial = section.body.trim() ? section.body + "\n" : "";

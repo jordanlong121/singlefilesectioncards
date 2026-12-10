@@ -2298,6 +2298,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="red"],
 .sfsc-embed[data-sfsc-color="red"],
+.sfsc-embed-sub[data-sfsc-color="red"],
 .section-cards-tray-tile[data-sfsc-color="red"],
 .sfsc-planner-head[data-sfsc-color="red"],
 .sfsc-rolo-tab[data-sfsc-color="red"],
@@ -2312,6 +2313,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="orange"],
 .sfsc-embed[data-sfsc-color="orange"],
+.sfsc-embed-sub[data-sfsc-color="orange"],
 .section-cards-tray-tile[data-sfsc-color="orange"],
 .sfsc-planner-head[data-sfsc-color="orange"],
 .sfsc-rolo-tab[data-sfsc-color="orange"],
@@ -2326,6 +2328,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="yellow"],
 .sfsc-embed[data-sfsc-color="yellow"],
+.sfsc-embed-sub[data-sfsc-color="yellow"],
 .section-cards-tray-tile[data-sfsc-color="yellow"],
 .sfsc-planner-head[data-sfsc-color="yellow"],
 .sfsc-rolo-tab[data-sfsc-color="yellow"],
@@ -2340,6 +2343,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="green"],
 .sfsc-embed[data-sfsc-color="green"],
+.sfsc-embed-sub[data-sfsc-color="green"],
 .section-cards-tray-tile[data-sfsc-color="green"],
 .sfsc-planner-head[data-sfsc-color="green"],
 .sfsc-rolo-tab[data-sfsc-color="green"],
@@ -2354,6 +2358,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="cyan"],
 .sfsc-embed[data-sfsc-color="cyan"],
+.sfsc-embed-sub[data-sfsc-color="cyan"],
 .section-cards-tray-tile[data-sfsc-color="cyan"],
 .sfsc-planner-head[data-sfsc-color="cyan"],
 .sfsc-rolo-tab[data-sfsc-color="cyan"],
@@ -2368,6 +2373,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="blue"],
 .sfsc-embed[data-sfsc-color="blue"],
+.sfsc-embed-sub[data-sfsc-color="blue"],
 .section-cards-tray-tile[data-sfsc-color="blue"],
 .sfsc-planner-head[data-sfsc-color="blue"],
 .sfsc-rolo-tab[data-sfsc-color="blue"],
@@ -2382,6 +2388,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="purple"],
 .sfsc-embed[data-sfsc-color="purple"],
+.sfsc-embed-sub[data-sfsc-color="purple"],
 .section-cards-tray-tile[data-sfsc-color="purple"],
 .sfsc-planner-head[data-sfsc-color="purple"],
 .sfsc-rolo-tab[data-sfsc-color="purple"],
@@ -2396,6 +2403,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="pink"],
 .sfsc-embed[data-sfsc-color="pink"],
+.sfsc-embed-sub[data-sfsc-color="pink"],
 .section-cards-tray-tile[data-sfsc-color="pink"],
 .sfsc-planner-head[data-sfsc-color="pink"],
 .sfsc-rolo-tab[data-sfsc-color="pink"],
@@ -2410,6 +2418,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="gray"],
 .sfsc-embed[data-sfsc-color="gray"],
+.sfsc-embed-sub[data-sfsc-color="gray"],
 .section-cards-tray-tile[data-sfsc-color="gray"],
 .sfsc-planner-head[data-sfsc-color="gray"],
 .sfsc-rolo-tab[data-sfsc-color="gray"],
@@ -2427,6 +2436,7 @@ body.is-mobile .section-cards-hier-col {
    mode, like the theme's own bars, unless the color itself is genuinely dark. */
 .section-card[data-sfsc-color],
 .sfsc-embed[data-sfsc-color],
+.sfsc-embed-sub[data-sfsc-color],
 .section-cards-tray-tile[data-sfsc-color],
 .sfsc-planner-head[data-sfsc-color],
 .sfsc-rolo-tab[data-sfsc-color],
@@ -2437,6 +2447,7 @@ body.is-mobile .section-cards-hier-col {
 
 body.theme-light .section-card[data-sfsc-color],
 body.theme-light .sfsc-embed[data-sfsc-color],
+body.theme-light .sfsc-embed-sub[data-sfsc-color],
 body.theme-light .section-cards-tray-tile[data-sfsc-color],
 body.theme-light .sfsc-planner-head[data-sfsc-color],
 body.theme-light .sfsc-rolo-tab[data-sfsc-color],
@@ -7326,9 +7337,9 @@ body.is-phone .section-cards-label {
 
 .sfsc-embed-header {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 10px;
-	padding: 6px 12px;
+	padding: 5px 8px 5px 12px;
 	border-bottom: 1px solid var(--sc-line);
 	background: var(--sc-header);
 }
@@ -7359,18 +7370,10 @@ body.is-phone .section-cards-label {
 	padding: 2px 14px;
 }
 
-/* As text the section reads as part of the note; only the pointer says otherwise. */
+/* As text the section reads as part of the note; the pointer, and the toolbar that
+   fades in over its corner, are what say otherwise. */
 .sfsc-embed.is-text {
 	border-radius: var(--radius-s, 4px);
-	transition: background-color 120ms ease, box-shadow 120ms ease;
-}
-
-/* The tint spreads past the text as a shadow, so the text itself never shifts. */
-@media (hover: hover) {
-	.sfsc-embed.is-text:hover {
-		background-color: var(--background-modifier-hover);
-		box-shadow: 0 0 0 6px var(--background-modifier-hover);
-	}
 }
 
 /* Live preview draws its own "edit this block" button over the top right corner. */
@@ -7387,6 +7390,189 @@ body.is-phone .section-cards-label {
 	padding: 6px 0;
 	color: var(--text-faint);
 	font-style: italic;
+}
+
+/* The toolbar: a card's action strip, in the embed's title bar. It is always laid
+   out (so nothing shifts) and fades in with the pointer; touch shows it always. */
+.sfsc-embed-toolbar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.sfsc-embed:hover > .sfsc-embed-header > .sfsc-embed-toolbar,
+.sfsc-embed:hover > .sfsc-embed-toolbar,
+.sfsc-embed-sub:hover > .sfsc-embed-sub-header > .sfsc-embed-toolbar,
+.sfsc-embed-toolbar:focus-within {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.sfsc-embed-toolbar {
+		opacity: 1;
+	}
+}
+
+/* Nothing to click while an editor is open in the unit. */
+.is-editing > .sfsc-embed-header > .sfsc-embed-toolbar,
+.is-editing > .sfsc-embed-sub-header > .sfsc-embed-toolbar,
+.is-editing > .sfsc-embed-toolbar {
+	visibility: hidden;
+}
+
+.sfsc-embed-toolbar .sfsc-embed-tool {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	color: var(--text-muted);
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	border-radius: var(--radius-s, 4px);
+	cursor: pointer;
+}
+
+.sfsc-embed-toolbar .sfsc-embed-tool:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+.sfsc-embed-toolbar .sfsc-embed-tool svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* With no title bar (text style, or the heading hidden) the toolbar floats over the
+   top right corner on a chip of its own. */
+.sfsc-embed-toolbar.is-floating {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	z-index: 2;
+	padding: 2px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 4px);
+}
+
+.cm-preview-code-block .sfsc-embed-toolbar.is-floating {
+	right: 34px;
+}
+
+/* Sub-sections drawn as cards (view: grid, horizontal, vertical). */
+.sfsc-embed-subs {
+	display: grid;
+	gap: 10px;
+	padding: 6px 0 10px;
+}
+
+.sfsc-embed.is-card > .sfsc-embed-subs {
+	padding: 6px 12px 12px;
+}
+
+.sfsc-embed-subs.is-grid {
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	align-items: start;
+}
+
+.sfsc-embed-subs.is-vertical {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+/* A sideways row that scrolls; each card keeps a readable width. */
+.sfsc-embed-subs.is-horizontal {
+	display: flex;
+	align-items: flex-start;
+	overflow-x: auto;
+	padding-bottom: 12px;
+}
+
+.sfsc-embed-subs.is-horizontal > .sfsc-embed-sub {
+	flex: 0 0 260px;
+}
+
+.sfsc-embed-sub {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	background-color: var(--sc-surface);
+	border: 1px solid var(--sc-line);
+	border-radius: var(--radius-m, 8px);
+	overflow: hidden;
+	transition: border-color 120ms ease;
+}
+
+@media (hover: hover) {
+	.sfsc-embed-sub:hover {
+		border-color: var(--interactive-accent);
+	}
+}
+
+.sfsc-embed-sub-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 6px 4px 10px;
+	border-bottom: 1px solid var(--sc-line);
+	background: var(--sc-header);
+}
+
+.sfsc-embed-sub-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: 600;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sfsc-embed-sub-body {
+	min-height: 1.6em;
+	padding: 0 10px;
+	font-size: 0.92em;
+}
+
+/* An editor needs room: the sub-card being edited takes the full row. */
+.sfsc-embed-subs.is-grid > .sfsc-embed-sub.is-editing {
+	grid-column: 1 / -1;
+}
+
+.sfsc-embed-subs.is-horizontal > .sfsc-embed-sub.is-editing {
+	flex-basis: min(520px, 100%);
+}
+
+.sfsc-embed-sub.is-editing {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+	cursor: default;
+}
+
+.sfsc-embed-sub.is-editing > .sfsc-embed-sub-body {
+	padding-top: 6px;
+	padding-bottom: 8px;
+}
+
+.sfsc-embed-sub[data-sfsc-color] {
+	border-color: rgba(var(--sfsc-c), 0.55);
+}
+
+.sfsc-embed-sub[data-sfsc-color] > .sfsc-embed-sub-header {
+	background: rgb(var(--sfsc-c));
+	border-bottom-color: rgb(var(--sfsc-c));
+}
+
+.sfsc-embed-sub[data-sfsc-color] > .sfsc-embed-sub-header > .sfsc-embed-sub-title,
+.sfsc-embed-sub[data-sfsc-color] > .sfsc-embed-sub-header .sfsc-embed-tool,
+.sfsc-embed[data-sfsc-color] > .sfsc-embed-header .sfsc-embed-tool {
+	color: var(--sfsc-fg);
 }
 
 /* A colored card's embed wears the color the way the card does. */
