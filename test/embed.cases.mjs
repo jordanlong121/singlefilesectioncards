@@ -19,11 +19,15 @@ import {
 	selectEmbedSections,
 	textTags,
 	describeEmbedSet,
+	embedDateRange,
+	normalizeEmbedDate,
+	followFolderRename,
+	inEmbedFolder,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, tag: "", filter: "", style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", folder: "", level: 2, title: "Goals", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
 	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid", zoom: 130 }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
@@ -190,4 +194,91 @@ t("embed: a set says what it shows", () => {
 t("embed: a set is left alone by a heading rename and follows a file rename", () => {
 	assert.strictEqual(followHeadingRename(setSpec(), 2, "A", "B"), null);
 	assert.deepStrictEqual(followFileRename(setSpec({ tag: "risk" }), "A/Road.md", "Z.md"), setSpec({ file: "Z.md", tag: "risk" }));
+});
+
+t("embed: every set rule is written to the block and read back", () => {
+	const full = setSpec({ tag: "a", notTag: "b/c", filter: "x y", notFilter: "z", tasks: "due", date: "last-14", color: "red", under: "# Top", sort: "newest", limit: -5, view: "grid" });
+	assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(full)), full);
+	const picked = setSpec({ picks: [{ title: "A", nth: 1 }, { title: "A", nth: 2 }, { title: "C: d", nth: 1 }] });
+	assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(picked)), picked);
+	const folder = setSpec({ file: "", folder: "Projects/Open", tasks: "open" });
+	assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(folder)), folder);
+	assert.strictEqual(parseEmbedSpec("folder: /\nlevel: 2").folder, "/");
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\ndate: Last 7 days\nlimit: 3\ntasks: nonsense").date, "last-7");
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\nlimit: last 3").limit, -3);
+});
+
+t("embed: date ranges", () => {
+	const day = "2026-12-09"; // a Wednesday
+	assert.deepStrictEqual(embedDateRange("today", day), [day, day]);
+	assert.deepStrictEqual(embedDateRange("this-week", day), ["2026-12-07", "2026-12-13"]);
+	assert.deepStrictEqual(embedDateRange("last-7", day), ["2026-12-03", day]);
+	assert.deepStrictEqual(embedDateRange("next-30", day), [day, "2027-01-07"]);
+	assert.deepStrictEqual(embedDateRange("this-month", day), ["2026-12-01", "2026-12-31"]);
+	assert.deepStrictEqual(embedDateRange("past", day), ["", "2026-12-08"]);
+	assert.strictEqual(embedDateRange("dated", day), null);
+	assert.strictEqual(normalizeEmbedDate("This Week"), "this-week");
+	assert.strictEqual(normalizeEmbedDate("whenever"), "");
+});
+
+const journal = [
+	"# Work", "## 2026-12-09 Wed", "- [ ] call #a", "- [x] done",
+	"## 2026-12-08 Tue", "- [ ] late 📅 2026-12-01", "- [ ] also", "- [ ] third",
+	"## 2026-11-30 Mon", "- [x] all done",
+	"# Home", "## 2026-12-10 Thu", "nothing #a", "## Someday", "- [ ] due 📅 2026-12-09",
+];
+const pickTitles = (over, opts = {}) => selectEmbedSections(journal, setSpec(over), { today: "2026-12-09", ...opts }).map((s) => s.title.replace(/^2026-/, ""));
+
+t("embed: a set narrowed by tasks, dates, color, parent and exclusions", () => {
+	assert.deepStrictEqual(pickTitles({ tasks: "open" }), ["12-09 Wed", "12-08 Tue", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "overdue" }), ["12-08 Tue"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "due" }), ["12-08 Tue", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "done" }), ["11-30 Mon"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "none" }), ["12-10 Thu"]);
+	assert.deepStrictEqual(pickTitles({ date: "today" }), ["12-09 Wed"]);
+	assert.deepStrictEqual(pickTitles({ date: "this-week" }), ["12-09 Wed", "12-08 Tue", "12-10 Thu"]);
+	assert.deepStrictEqual(pickTitles({ date: "last-7" }), ["12-09 Wed", "12-08 Tue"]);
+	assert.deepStrictEqual(pickTitles({ date: "dated" }).length, 4);
+	assert.deepStrictEqual(pickTitles({ under: "Home" }), ["12-10 Thu", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ under: "# Work", tasks: "open" }), ["12-09 Wed", "12-08 Tue"]);
+	assert.deepStrictEqual(pickTitles({ under: "## Work" }), []);
+	assert.deepStrictEqual(pickTitles({ tag: "a", notFilter: "nothing" }), ["12-09 Wed"]);
+	assert.deepStrictEqual(pickTitles({ notTag: "a", tasks: "open" }), ["12-08 Tue", "Someday"]);
+	const colors = { "## Someday": "red", "## 2026-12-08 Tue": "blue" };
+	assert.deepStrictEqual(pickTitles({ color: "red" }, { colors }), ["Someday"]);
+	assert.deepStrictEqual(pickTitles({ color: "any" }, { colors }), ["12-08 Tue", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ color: "any" }), []);
+});
+
+t("embed: a set sorted, cut to a few, or picked by hand", () => {
+	assert.deepStrictEqual(pickTitles({ limit: 2 }), ["12-09 Wed", "12-08 Tue"]);
+	assert.deepStrictEqual(pickTitles({ limit: -2 }), ["12-10 Thu", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ sort: "reverse", limit: 1 }), ["Someday"]);
+	assert.deepStrictEqual(pickTitles({ sort: "newest" }), ["12-10 Thu", "12-09 Wed", "12-08 Tue", "11-30 Mon", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ sort: "oldest", limit: 1 }), ["11-30 Mon"]);
+	assert.deepStrictEqual(pickTitles({ sort: "tasks", limit: 1 }), ["12-08 Tue"]);
+	assert.deepStrictEqual(pickTitles({ sort: "title" })[4], "Someday");
+	assert.deepStrictEqual(pickTitles({ picks: [{ title: "Someday", nth: 1 }, { title: "2026-12-09 Wed", nth: 1 }, { title: "Gone", nth: 1 }], tag: "zzz", limit: 1 }), ["Someday", "12-09 Wed"]);
+});
+
+t("embed: sets say what they show", () => {
+	assert.strictEqual(describeEmbedSet(setSpec({ tasks: "open", sort: "newest", limit: 5 })), "First 5 H2 sections with open tasks (newest first)");
+	assert.strictEqual(describeEmbedSet(setSpec({ limit: -3 })), "Last 3 H2 sections");
+	assert.strictEqual(describeEmbedSet(setSpec({ picks: [{ title: "A", nth: 1 }, { title: "B", nth: 1 }] })), "2 picked H2 sections");
+	assert.strictEqual(describeEmbedSet(setSpec({ date: "last-14", notTag: "x", under: "# Work" })), "H2 sections not tagged #x from the last 14 days under “Work”");
+});
+
+t("embed: picks and the under rule follow a heading rename; folder sets follow the folder", () => {
+	const picked = setSpec({ picks: [{ title: "A", nth: 1 }, { title: "B", nth: 1 }] });
+	assert.deepStrictEqual(followHeadingRename(picked, 2, "B", "Bee").picks, [{ title: "A", nth: 1 }, { title: "Bee", nth: 1 }]);
+	assert.strictEqual(followHeadingRename(picked, 3, "B", "Bee"), null);
+	assert.strictEqual(followHeadingRename(setSpec({ under: "# Work" }), 1, "Work", "Job").under, "# Job");
+	assert.strictEqual(followHeadingRename(setSpec({ under: "Work" }), 1, "Work", "Job").under, "Job");
+	assert.strictEqual(followHeadingRename(setSpec({ under: "# Work" }), 2, "Work", "Job"), null);
+	const folder = setSpec({ file: "", folder: "P/Open" });
+	assert.strictEqual(followFolderRename(folder, "P", "Q").folder, "Q/Open");
+	assert.strictEqual(followFolderRename(folder, "P/Open", "P/Shut").folder, "P/Shut");
+	assert.strictEqual(followFolderRename(folder, "P/Op", "X"), null);
+	assert.strictEqual(followFileRename(folder, "P/Open/a.md", "P/Open/b.md"), null);
+	assert.ok(inEmbedFolder("P/Open/a.md", "P/Open") && inEmbedFolder("a.md", "/") && !inEmbedFolder("P/Opener/a.md", "P/Open"));
 });

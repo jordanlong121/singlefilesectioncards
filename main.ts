@@ -39,7 +39,7 @@ import { SectionCardsSettingTab } from "./src/settings-tab";
 import { StructuredNoteModal, StructuredSpec, specFormat, structuredNoteContent, structuredPlacements, structuredNotePath } from "./src/structured";
 import { SectionCardsView } from "./src/view";
 import { DashSidebarView, VIEW_TYPE_DASH_SIDEBAR } from "./src/dashsidebar";
-import { EMBED_LANG, hasEmbedBlock, SectionEmbed, type EmbedSpec, insertSectionEmbed, rewriteEmbeds, followFileRename, followHeadingRename, resolveEmbedFile } from "./src/embed";
+import { EMBED_LANG, hasEmbedBlock, SectionEmbed, type EmbedSpec, insertSectionEmbed, rewriteEmbeds, followFileRename, followFolderRename, followHeadingRename, resolveEmbedFile } from "./src/embed";
 import { NoteHistory, setNoteRecorder, changedViewKeys, viewChangeLabel, type NoteChange } from "./src/history";
 
 export * from "./src/settings";
@@ -243,7 +243,7 @@ export default class SectionCardsPlugin extends Plugin {
 					if (paths.has(view.filePath) && !view.isEditing() && !view.isMaximized()) void view.refresh();
 				}
 				for (const embed of this.embeds) {
-					if (embed.file && paths.has(embed.file.path)) void embed.refresh();
+					if ([...paths].some((path) => embed.watches(path))) void embed.refresh();
 				}
 			},
 			400,
@@ -299,6 +299,12 @@ export default class SectionCardsPlugin extends Plugin {
 		};
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
+				if (file instanceof TFolder) {
+					// A set over a folder names it by path, so it follows the folder.
+					void this.retargetEmbeds((spec) => followFolderRename(spec, oldPath, file.path));
+					refreshEmbedsOf(file.path);
+					return;
+				}
 				if (!(file instanceof TFile) || file.extension !== "md") return;
 				renamedNotes.set(oldPath, file.path);
 				flushRenamedNotes();

@@ -510,25 +510,45 @@ small card is edited with a click and has its own short toolbar and color.
 
 ### A set of sections
 
-After the note and heading level, the picker asks what to embed: **One section**, **Sections
-with a tag** (type the tag; the note's own tags are suggested with how many sections carry
-each), **Sections containing text** (the matches are listed as you type; the first row embeds
-them all, any other row embeds just that section), or **All sections** at that level. A set is
-a block with a `level:` and no `heading:`:
+After the note and heading level, the picker asks what to embed. Besides **One section**:
+
+| Choice | What it embeds | Block line |
+| --- | --- | --- |
+| Several sections, picked by hand | The ones you tick, in the order you tick them | `pick: Title` (one line each) |
+| Sections with a tag | Type the tag; the note's tags are suggested | `tag: #risk` |
+| Sections containing text | Matches are listed as you type | `filter: probe` |
+| Sections by their tasks | With open tasks, tasks due, overdue tasks, every task done, or none | `tasks: open` / `due` / `overdue` / `done` / `none` |
+| Sections by the date in their heading | For headings like `2026-12-09` | `date: today`, `yesterday`, `tomorrow`, `this-week`, `this-month`, `last-7`, `next-7`, `past`, `future`, `dated` |
+| Sections by card color | Cards colored in the cards view | `color: red` (or `any`) |
+| Sections under a heading | Only those beneath one parent heading | `under: # Parent` |
+| The first or last few | By position | `limit: 5` / `limit: last 5` |
+| All sections | Everything at that level | *(no rule)* |
+| Combine rules… | A form with all of the above, plus exclusions and order, and a live count | any of these, plus `not_tag:`, `not_filter:`, `sort: reverse` / `title` / `tasks` / `newest` / `oldest` |
+
+A set is a block with a `level:` and no `heading:`:
 
 ````
 ```section-card
 file: Projects.md
 level: 2
 tag: #risk
-filter: probe
+tasks: open
+sort: newest
+limit: 5
 ```
 ````
 
-`tag:` and `filter:` are both optional and narrow each other; a nested tag (`#risk/low`)
-counts for its parent, and the text match ignores case and accents. The set is worked out each
-time the source note changes, so sections join and leave on their own. Each one is a card you
-click to edit, with its own toolbar; the layout button arranges them.
+Rules narrow each other. A nested tag (`#risk/low`) counts for its parent; text matches ignore
+case and accents; weeks run Monday to Sunday. The set is worked out each time a source note
+changes, so sections join and leave on their own. Each one is a card you click to edit, with
+its own toolbar; the layout button arranges them. Right-click a set → **Change what this set
+shows…** reopens its rules.
+
+**A whole folder.** On the picker's first step, **A whole folder…** gathers sections from every
+note in a folder and its sub-folders (`folder: Projects/Open` in place of `file:`; `/` is the
+whole vault). Each card names its note. The note holding the block is left out, at most 300
+notes are read, and at most 100 sections are drawn. Hand-picking and "under a heading" are for
+single notes only.
 
 A note that holds an embed is never reopened as cards automatically (the **Reopen
 remembered notes as cards** setting skips it), so its embeds show; **Open as cards** still

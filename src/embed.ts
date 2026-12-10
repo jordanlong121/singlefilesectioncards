@@ -10,19 +10,22 @@ import {
 	MarkdownRenderer,
 	MarkdownView,
 	Menu,
+	Modal,
 	Notice,
 	Scope,
+	Setting,
 	SuggestModal,
 	TFile,
+	TFolder,
 	normalizePath,
 	prepareFuzzySearch,
 } from "obsidian";
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
 import { CARD_COLORS, DECK_ICON, LAYOUT_ICONS, resolveViewSettings } from "./settings";
 import { fastIcon } from "./icons";
-import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt, searchFold } from "./sections";
+import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt, searchFold, ISO_DATE_RE, validIsoDate } from "./sections";
 import { bodyForRender, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
-import { toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
+import { TASK_RE, taskDone, taskLineIndexes, dueTaskSummary, toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
 import { processNote } from "./history";
 import { quickAddToSection, retitleSectionInFile, sectionChangedOnDisk, writeSection, writeSectionChecked } from "./writes";
 import { headingLinkEdits, applyLinkEditsElsewhere } from "./headinglinks";
@@ -65,6 +68,27 @@ export interface EmbedSpec {
 	tag: string;
 	/** … and to those whose heading or text contains this, case and accents aside. */
 	filter: string;
+	/** A set over every note in a folder (and its sub-folders) instead of one `file`;
+	 * "/" is the whole vault. */
+	folder: string;
+	/** Leave out sections carrying this tag, or containing this text. */
+	notTag: string;
+	notFilter: string;
+	/** Narrow by task state: with open tasks, with tasks due today or overdue, with
+	 * overdue tasks, with every task done, or with no tasks at all. */
+	tasks: EmbedTasks;
+	/** Narrow by the ISO date in the heading: "today", "yesterday", "tomorrow",
+	 * "this-week", "this-month", "last-N", "next-N", "past", "future", "dated". */
+	date: string;
+	/** Narrow by card color: a color name, or "any" for every colored card. */
+	color: string;
+	/** Narrow to the sections under this heading (as written: "## Title" or "Title"). */
+	under: string;
+	/** Hand-picked sections, in the order they are shown; when set, nothing else narrows. */
+	picks: EmbedPick[];
+	sort: EmbedSort;
+	/** Keep the first N (positive) or the last N (negative) after sorting; 0 keeps all. */
+	limit: number;
 	style: EmbedStyle;
 	view: EmbedView;
 	/** Text size, as a percentage of the note's own (100 = the same). */
@@ -74,6 +98,106 @@ export interface EmbedSpec {
 	/** The embeds this one is rendered inside, outermost first — written only into the
 	 * copies of nested blocks handed to the renderer, never into a note. */
 	chain: string[];
+}
+
+export type EmbedTasks = "" | "open" | "due" | "overdue" | "done" | "none";
+export const EMBED_TASKS: { value: EmbedTasks; label: string; words: string }[] = [
+	{ value: "open", label: "With open tasks", words: "with open tasks" },
+	{ value: "due", label: "With tasks due today or overdue", words: "with tasks due" },
+	{ value: "overdue", label: "With overdue tasks", words: "with overdue tasks" },
+	{ value: "done", label: "With every task done", words: "with every task done" },
+	{ value: "none", label: "With no tasks", words: "with no tasks" },
+];
+
+export type EmbedSort = "" | "reverse" | "title" | "tasks" | "newest" | "oldest";
+export const EMBED_SORTS: { value: EmbedSort; label: string; words: string }[] = [
+	{ value: "", label: "In note order", words: "" },
+	{ value: "reverse", label: "In reverse note order", words: "last first" },
+	{ value: "title", label: "By title", words: "by title" },
+	{ value: "tasks", label: "Most open tasks first", words: "most open tasks first" },
+	{ value: "newest", label: "Newest heading date first", words: "newest first" },
+	{ value: "oldest", label: "Oldest heading date first", words: "oldest first" },
+];
+
+/** The fixed date ranges; "last-N" and "next-N" (days, today included) are also read. */
+export const EMBED_DATES: { value: string; label: string; words: string }[] = [
+	{ value: "today", label: "Today", words: "dated today" },
+	{ value: "yesterday", label: "Yesterday", words: "dated yesterday" },
+	{ value: "tomorrow", label: "Tomorrow", words: "dated tomorrow" },
+	{ value: "this-week", label: "This week", words: "dated this week" },
+	{ value: "last-7", label: "Last 7 days", words: "from the last 7 days" },
+	{ value: "last-30", label: "Last 30 days", words: "from the last 30 days" },
+	{ value: "next-7", label: "Next 7 days", words: "in the next 7 days" },
+	{ value: "this-month", label: "This month", words: "dated this month" },
+	{ value: "past", label: "Before today", words: "dated before today" },
+	{ value: "future", label: "After today", words: "dated after today" },
+	{ value: "dated", label: "Any date", words: "with a date" },
+];
+
+/** One hand-picked section: its title, and which of its namesakes (1-based). */
+export interface EmbedPick {
+	title: string;
+	nth: number;
+}
+
+/** What a block embeds, without how it looks. */
+export type EmbedCriteria = Omit<EmbedSpec, "style" | "view" | "zoom" | "showTitle" | "chain">;
+
+/** Criteria that name nothing and narrow nothing. */
+export function blankCriteria(): EmbedCriteria {
+	return { file: "", folder: "", level: 0, title: "", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0 };
+}
+
+/** A date range as it is stored: "Last 7 days" → "last-7"; "" for anything unreadable. */
+export function normalizeEmbedDate(value: string): string {
+	const v = value.trim().toLowerCase().replace(/\s*days?$/, "").replace(/[\s_]+/g, "-");
+	if (EMBED_DATES.some((d) => d.value === v)) return v;
+	const m = /^(last|next)-(\d{1,4})$/.exec(v);
+	return m && Number(m[2]) > 0 ? `${m[1]}-${Number(m[2])}` : "";
+}
+
+const isoOf = (d: Date): string =>
+	`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** The first and last day (ISO, inclusive; "" = open-ended) a date range covers, or
+ * null for "dated" and anything unreadable. Weeks run Monday to Sunday. */
+export function embedDateRange(range: string, todayIso: string): [string, string] | null {
+	const y = Number(todayIso.slice(0, 4));
+	const m = Number(todayIso.slice(5, 7)) - 1;
+	const d = Number(todayIso.slice(8, 10));
+	const day = (offset: number): string => isoOf(new Date(y, m, d + offset));
+	if (range === "today") return [todayIso, todayIso];
+	if (range === "yesterday") return [day(-1), day(-1)];
+	if (range === "tomorrow") return [day(1), day(1)];
+	if (range === "past") return ["", day(-1)];
+	if (range === "future") return [day(1), ""];
+	if (range === "this-month") return [isoOf(new Date(y, m, 1)), isoOf(new Date(y, m + 1, 0))];
+	if (range === "this-week") {
+		const monday = -((new Date(y, m, d).getDay() + 6) % 7);
+		return [day(monday), day(monday + 6)];
+	}
+	const n = /^(last|next)-(\d+)$/.exec(range);
+	if (!n) return null;
+	const days = Number(n[2]) - 1;
+	return n[1] === "last" ? [day(-days), todayIso] : [todayIso, day(days)];
+}
+
+/** The real ISO date in a heading's text, or "". */
+export function headingDate(title: string): string {
+	const iso = ISO_DATE_RE.exec(title)?.[0] ?? "";
+	return iso && validIsoDate(iso) ? iso : "";
+}
+
+/** A section's tasks: how many are open, done, due today, and overdue. */
+export function sectionTaskStats(body: string, todayIso: string): { open: number; done: number; dueToday: number; overdue: number } {
+	const lines = body.split("\n");
+	let open = 0;
+	let done = 0;
+	for (const i of taskLineIndexes(lines)) {
+		if (taskDone(TASK_RE.exec(lines[i])?.[2])) done++;
+		else open++;
+	}
+	return { open, done, ...dueTaskSummary(body, todayIso) };
 }
 
 /** The text-size range and the step the zoom buttons take, in percent. */
@@ -98,7 +222,7 @@ const unquote = (value: string): string => {
 /** Read a block's `key: value` lines. Unknown keys are ignored; anything missing takes
  * its default, so a hand-written block needs only `file:` and `heading:`. */
 export function parseEmbedSpec(source: string): EmbedSpec {
-	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, tag: "", filter: "", style: "card", view: "text", zoom: 100, showTitle: true, chain: [] };
+	const spec: EmbedSpec = { ...blankCriteria(), style: "card", view: "text", zoom: 100, showTitle: true, chain: [] };
 	let level = 0;
 	for (const line of source.split(/\r?\n/)) {
 		const m = /^\s*([A-Za-z_]+)\s*:\s*(.*?)\s*$/.exec(line);
@@ -124,8 +248,24 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 				spec.title = value.replace(/^#+\s*/, "").trim();
 			}
 		} else if (key === "level") level = Number(value.replace(/^h/i, "")) || 0;
+		else if (key === "folder") spec.folder = value.trim() === "/" ? "/" : value.trim().replace(/^\/+|\/+$/g, "");
 		else if (key === "tag" || key === "tags") spec.tag = value.replace(/^#+/, "").trim();
 		else if (key === "filter" || key === "contains") spec.filter = value;
+		else if (key === "nottag" || key === "not_tag") spec.notTag = value.replace(/^#+/, "").trim();
+		else if (key === "notfilter" || key === "not_filter" || key === "without") spec.notFilter = value;
+		else if (key === "tasks") spec.tasks = EMBED_TASKS.find((o) => o.value === value.toLowerCase())?.value ?? "";
+		else if (key === "date") spec.date = normalizeEmbedDate(value);
+		else if (key === "color" || key === "colour") spec.color = value.toLowerCase();
+		else if (key === "under") spec.under = value;
+		else if (key === "pick") {
+			const p = /^(.*?)\s+\^(\d+)$/.exec(value);
+			const title = (p ? p[1] : value).replace(/^#+\s+/, "").trim();
+			if (title) spec.picks.push({ title, nth: p ? Math.max(1, Number(p[2])) : 1 });
+		} else if (key === "sort") spec.sort = EMBED_SORTS.find((o) => o.value === value.toLowerCase())?.value ?? "";
+		else if (key === "limit") {
+			const l = /^(first|last)?\s*(-?\d+)$/i.exec(value);
+			if (l) spec.limit = (l[1]?.toLowerCase() === "last" ? -1 : 1) * Math.trunc(Number(l[2]));
+		}
 		else if (key === "nth") spec.nth = Math.max(1, Math.floor(Number(value)) || 1);
 		else if (key === "style") spec.style = /^(text|plain|inline)$/i.test(value) ? "text" : "card";
 		else if (key === "zoom") spec.zoom = clampEmbedZoom(Number(value.replace(/%$/, "")));
@@ -168,29 +308,155 @@ export function sectionHasTag(section: Section, tag: string): boolean {
 	return false;
 }
 
-/** The sections a set block embeds, in note order. */
-export function selectEmbedSections(lines: string[], spec: EmbedSpec): Section[] {
+/** What narrowing needs besides the note's lines. */
+export interface EmbedSelectOptions {
+	/** Today, as YYYY-MM-DD — for the task and date rules. */
+	today?: string;
+	/** The note's card colors, keyed by heading line. */
+	colors?: Record<string, string>;
+}
+
+/** The titles of the headings each section at `level` sits under, nearest last. */
+function ancestorsByLine(lines: string[], level: number): Map<number, { level: number; title: string }[]> {
+	const heads = parseAncestorHeadings(lines, level);
+	const out = new Map<number, { level: number; title: string }[]>();
+	let stack: { level: number; title: string }[] = [];
+	let h = 0;
+	for (const section of parseSections(lines, level)) {
+		while (h < heads.length && heads[h].line < section.headingLine) {
+			const head = heads[h++];
+			const title = HEADING_RE.exec(lines[head.line])?.[2].trim() ?? "";
+			stack = [...stack.filter((x) => x.level < head.level), { level: head.level, title }];
+		}
+		out.set(section.headingLine, stack);
+	}
+	return out;
+}
+
+/** The sections of one note a set block's rules let through, in note order — before
+ * any sorting or limit. Hand-picked sections come in pick order instead. */
+export function filterEmbedSections(lines: string[], spec: EmbedCriteria, opts: EmbedSelectOptions = {}): Section[] {
+	const all = parseSections(lines, spec.level);
+	if (spec.picks.length) {
+		const out: Section[] = [];
+		for (const pick of spec.picks) {
+			const same = all.filter((s) => s.title === pick.title);
+			const found = same[Math.min(pick.nth, same.length) - 1];
+			if (found && !out.includes(found)) out.push(found);
+		}
+		return out;
+	}
+	const today = opts.today ?? isoOf(new Date());
 	const needle = searchFold(spec.filter.trim());
-	return parseSections(lines, spec.level).filter(
-		(s) => sectionHasTag(s, spec.tag) && (!needle || searchFold(s.raw).includes(needle)),
-	);
+	const notNeedle = searchFold(spec.notFilter.trim());
+	const range = spec.date && spec.date !== "dated" ? embedDateRange(spec.date, today) : null;
+	const underHead = HEADING_RE.exec(spec.under.trim());
+	const underTitle = underHead ? underHead[2].trim() : spec.under.trim();
+	const ancestors = underTitle ? ancestorsByLine(lines, spec.level) : null;
+	return all.filter((s) => {
+		if (!sectionHasTag(s, spec.tag)) return false;
+		if (spec.notTag && sectionHasTag(s, spec.notTag)) return false;
+		if (needle && !searchFold(s.raw).includes(needle)) return false;
+		if (notNeedle && searchFold(s.raw).includes(notNeedle)) return false;
+		if (spec.tasks) {
+			const t = sectionTaskStats(s.body, today);
+			if (spec.tasks === "open" && !t.open) return false;
+			if (spec.tasks === "due" && !(t.dueToday + t.overdue)) return false;
+			if (spec.tasks === "overdue" && !t.overdue) return false;
+			if (spec.tasks === "done" && !(t.done && !t.open)) return false;
+			if (spec.tasks === "none" && t.open + t.done) return false;
+		}
+		if (spec.date) {
+			const iso = headingDate(s.title);
+			if (!iso) return false;
+			if (range && ((range[0] && iso < range[0]) || (range[1] && iso > range[1]))) return false;
+		}
+		if (spec.color) {
+			const color = opts.colors?.[s.headingRaw] ?? "";
+			if (spec.color === "any" ? !color : color !== spec.color) return false;
+		}
+		if (ancestors) {
+			const chain = ancestors.get(s.headingLine) ?? [];
+			if (!chain.some((x) => x.title === underTitle && (!underHead || x.level === underHead[1].length))) return false;
+		}
+		return true;
+	});
+}
+
+/** Sort what was let through and keep the first or last few. Ties, and sections with no
+ * heading date, stay in the order they came. */
+export function arrangeEmbedSections<T extends { section: Section }>(items: T[], spec: EmbedCriteria, today?: string): T[] {
+	if (spec.picks.length) return items;
+	let out = items.slice();
+	const day = today ?? isoOf(new Date());
+	if (spec.sort === "reverse") out.reverse();
+	else if (spec.sort === "title") out.sort((a, b) => a.section.title.localeCompare(b.section.title, undefined, { numeric: true, sensitivity: "base" }));
+	else if (spec.sort === "tasks") {
+		const open = new Map(out.map((x) => [x, sectionTaskStats(x.section.body, day).open]));
+		out.sort((a, b) => (open.get(b) ?? 0) - (open.get(a) ?? 0));
+	} else if (spec.sort === "newest" || spec.sort === "oldest") {
+		const dir = spec.sort === "newest" ? -1 : 1;
+		const date = new Map(out.map((x) => [x, headingDate(x.section.title)]));
+		out.sort((a, b) => {
+			const da = date.get(a) ?? "";
+			const db = date.get(b) ?? "";
+			if (!da || !db) return da ? -1 : db ? 1 : 0;
+			return da < db ? -dir : da > db ? dir : 0;
+		});
+	}
+	if (spec.limit > 0) out = out.slice(0, spec.limit);
+	else if (spec.limit < 0) out = out.slice(spec.limit);
+	return out;
+}
+
+/** The sections a set block embeds from one note. */
+export function selectEmbedSections(lines: string[], spec: EmbedCriteria, opts: EmbedSelectOptions = {}): Section[] {
+	return arrangeEmbedSections(filterEmbedSections(lines, spec, opts).map((section) => ({ section })), spec, opts.today).map((x) => x.section);
 }
 
 /** What a set block shows, in words: "H2 sections tagged #risk containing “probe”". */
-export function describeEmbedSet(spec: EmbedSpec): string {
-	const parts = [`${spec.tag || spec.filter ? "" : "All "}H${spec.level} sections`];
+export function describeEmbedSet(spec: EmbedCriteria): string {
+	const n = spec.picks.length;
+	if (n) return `${n} picked H${spec.level} ${n === 1 ? "section" : "sections"}`;
+	const parts: string[] = [];
 	if (spec.tag) parts.push(`tagged #${spec.tag}`);
+	if (spec.notTag) parts.push(`not tagged #${spec.notTag}`);
 	if (spec.filter) parts.push(`containing “${spec.filter}”`);
-	return parts.join(" ");
+	if (spec.notFilter) parts.push(`without “${spec.notFilter}”`);
+	if (spec.tasks) parts.push(EMBED_TASKS.find((o) => o.value === spec.tasks)?.words ?? "");
+	if (spec.date) {
+		const fixed = EMBED_DATES.find((o) => o.value === spec.date)?.words;
+		const m = /^(last|next)-(\d+)$/.exec(spec.date);
+		parts.push(fixed ?? (m ? `${m[1] === "last" ? "from the last" : "in the next"} ${m[2]} days` : ""));
+	}
+	if (spec.color) parts.push(spec.color === "any" ? "with a color" : `colored ${spec.color}`);
+	if (spec.under) parts.push(`under “${spec.under.replace(/^#+\s+/, "")}”`);
+	const narrowed = parts.length > 0;
+	const sort = EMBED_SORTS.find((o) => o.value === spec.sort)?.words;
+	if (sort) parts.push(`(${sort})`);
+	const count = spec.limit ? `${spec.limit > 0 ? "First" : "Last"} ${Math.abs(spec.limit)} ` : narrowed ? "" : "All ";
+	return [`${count}H${spec.level} ${Math.abs(spec.limit) === 1 ? "section" : "sections"}`, ...parts.filter(Boolean)].join(" ");
 }
 
 /** A spec as the block's inner lines — what the picker and the menu write. */
 export function formatEmbedSpec(spec: EmbedSpec): string {
-	const out = [`file: ${spec.file}`];
+	const out = [spec.folder ? `folder: ${spec.folder}` : `file: ${spec.file}`];
 	if (isEmbedSet(spec)) {
 		out.push(`level: ${spec.level}`);
-		if (spec.tag) out.push(`tag: #${spec.tag}`);
-		if (spec.filter) out.push(`filter: ${spec.filter}`);
+		if (spec.picks.length) {
+			for (const pick of spec.picks) out.push(`pick: ${pick.title}${pick.nth > 1 ? ` ^${pick.nth}` : ""}`);
+		} else {
+			if (spec.tag) out.push(`tag: #${spec.tag}`);
+			if (spec.notTag) out.push(`not_tag: #${spec.notTag}`);
+			if (spec.filter) out.push(`filter: ${spec.filter}`);
+			if (spec.notFilter) out.push(`not_filter: ${spec.notFilter}`);
+			if (spec.tasks) out.push(`tasks: ${spec.tasks}`);
+			if (spec.date) out.push(`date: ${spec.date}`);
+			if (spec.color) out.push(`color: ${spec.color}`);
+			if (spec.under) out.push(`under: ${spec.under}`);
+			if (spec.sort) out.push(`sort: ${spec.sort}`);
+			if (spec.limit) out.push(`limit: ${spec.limit < 0 ? "last " : ""}${Math.abs(spec.limit)}`);
+		}
 	} else {
 		out.push(`heading: ${spec.level ? "#".repeat(spec.level) + " " : ""}${spec.title}`);
 		if (spec.nth > 1) out.push(`nth: ${spec.nth}`);
@@ -201,6 +467,11 @@ export function formatEmbedSpec(spec: EmbedSpec): string {
 	if (!spec.showTitle) out.push("title: hide");
 	if (spec.chain.length) out.push(`_chain: ${JSON.stringify(spec.chain)}`);
 	return out.join("\n");
+}
+
+/** Whether a note at `path` is inside a set's folder. */
+export function inEmbedFolder(path: string, folder: string): boolean {
+	return !!folder && (folder === "/" || path.startsWith(folder + "/"));
 }
 
 /** The section a spec names among a note's lines, with the level it was found at. */
@@ -290,8 +561,18 @@ const stripMd = (path: string): string => path.replace(/\.md$/i, "");
 /** A block's spec after the note it names moved from `oldPath` to `newPath` (null when
  * it names some other note). */
 export function followFileRename(spec: EmbedSpec, oldPath: string, newPath: string): EmbedSpec | null {
+	if (spec.folder) return null;
 	if (!spec.file || stripMd(spec.file) !== stripMd(oldPath)) return null;
 	return { ...spec, file: newPath };
+}
+
+/** A folder set's spec after a folder moved from `oldPath` to `newPath` (null when the
+ * set's folder isn't that one or inside it). */
+export function followFolderRename(spec: EmbedSpec, oldPath: string, newPath: string): EmbedSpec | null {
+	if (!spec.folder || spec.folder === "/" || !oldPath || !newPath) return null;
+	if (spec.folder === oldPath) return { ...spec, folder: newPath };
+	if (spec.folder.startsWith(oldPath + "/")) return { ...spec, folder: newPath + spec.folder.slice(oldPath.length) };
+	return null;
 }
 
 /**
@@ -308,8 +589,28 @@ export function followHeadingRename(
 	oldNth = 1,
 	newNth = 1,
 ): EmbedSpec | null {
-	if (spec.level && spec.level !== level) return null;
 	if (oldTitle === newTitle) return null;
+	if (isEmbedSet(spec)) {
+		// A set names headings only in its hand-picked list and its "under" rule.
+		let changed = false;
+		let picks = spec.picks;
+		if (spec.level === level && picks.length) {
+			picks = picks.map((pick) => {
+				const next = followHeadingRename({ ...spec, title: pick.title, nth: pick.nth, picks: [] }, level, oldTitle, newTitle, oldNth, newNth);
+				if (!next) return pick;
+				changed = true;
+				return { title: next.title, nth: next.nth };
+			});
+		}
+		let under = spec.under;
+		const head = HEADING_RE.exec(under.trim());
+		if (level < spec.level && (head ? head[1].length === level && head[2].trim() === oldTitle : under.trim() === oldTitle)) {
+			under = head ? `${head[1]} ${newTitle}` : newTitle;
+			changed = true;
+		}
+		return changed ? { ...spec, picks, under } : null;
+	}
+	if (spec.level && spec.level !== level) return null;
 	if (spec.title === oldTitle) {
 		if (spec.nth === oldNth) return { ...spec, title: newTitle, nth: newNth };
 		return spec.nth > oldNth ? { ...spec, nth: spec.nth - 1 } : null;
@@ -341,16 +642,51 @@ export function resolveEmbedFile(app: App, name: string, sourcePath: string): TF
 	return base ? app.metadataCache.getFirstLinkpathDest(base, sourcePath) : null;
 }
 
-/** What the picker chose: one section (a title, and which of its namesakes), or a set
- * of the sections at a level (no title; a tag and a text filter, either may be empty). */
-export interface EmbedTarget {
+/** One note a block draws from. */
+export interface EmbedSource {
 	file: TFile;
-	level: number;
-	title: string;
-	nth: number;
-	tag: string;
-	filter: string;
+	lines: string[];
+	colors: Record<string, string>;
 }
+
+/** One section a set shows, and the note it is in. */
+export interface EmbedMatch {
+	file: TFile;
+	section: Section;
+}
+
+/** The most notes a folder set reads, and the most sections any set draws. */
+export const EMBED_MAX_FILES = 300;
+export const EMBED_MAX_SHOWN = 100;
+
+/** The notes a folder set covers, in path order — never the note holding the block. */
+export function embedFolderFiles(app: App, folder: string, except = ""): TFile[] {
+	return app.vault
+		.getMarkdownFiles()
+		.filter((f) => inEmbedFolder(f.path, folder) && f.path !== except)
+		.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+}
+
+async function loadEmbedSources(plugin: SectionCardsPlugin, files: TFile[]): Promise<EmbedSource[]> {
+	const out: EmbedSource[] = [];
+	for (const file of files.slice(0, EMBED_MAX_FILES)) {
+		out.push({ file, lines: (await plugin.app.vault.cachedRead(file)).split(/\r?\n/), colors: plugin.getCardColors(file.path) });
+	}
+	return out;
+}
+
+const todayIso = (): string => mo().format("YYYY-MM-DD");
+
+/** The sections a set shows across its notes, sorted and cut to its limit. */
+function matchEmbedSet(sources: EmbedSource[], spec: EmbedCriteria): EmbedMatch[] {
+	const today = todayIso();
+	const found = sources.flatMap((src) =>
+		filterEmbedSections(src.lines, spec, { today, colors: src.colors }).map((section) => ({ file: src.file, section })),
+	);
+	return arrangeEmbedSections(found, spec, today);
+}
+
+const plural = (n: number, one = "section", many = "sections"): string => `${n} ${n === 1 ? one : many}`;
 
 class LevelSuggestModal extends SuggestModal<{ level: number; count: number }> {
 	constructor(
@@ -445,31 +781,244 @@ function addPickerBack<T>(modal: SuggestModal<T>, label: string, onBack: () => v
 	});
 }
 
-type PickMode = "one" | "tag" | "text" | "all";
-
-/** After the note and level: embed one section, or a set of them picked some way. */
-class ModeSuggestModal extends SuggestModal<{ mode: PickMode; label: string; note: string }> {
+/** A step that offers a short fixed list. */
+class ChoiceModal<T> extends SuggestModal<{ value: T; label: string; note: string }> {
 	constructor(
 		app: App,
-		private readonly modes: { mode: PickMode; label: string; note: string }[],
-		private readonly onChoose: (mode: PickMode) => void,
+		private readonly choices: { value: T; label: string; note: string }[],
+		private readonly onChoose: (value: T) => void,
 	) {
 		super(app);
-		this.setPlaceholder("What to embed…");
+		this.limit = 100;
 	}
 
-	getSuggestions(query: string): { mode: PickMode; label: string; note: string }[] {
+	getSuggestions(query: string): { value: T; label: string; note: string }[] {
 		const q = query.trim().toLowerCase();
-		return q ? this.modes.filter((m) => m.label.toLowerCase().includes(q)) : this.modes;
+		return q ? this.choices.filter((m) => m.label.toLowerCase().includes(q)) : this.choices;
 	}
 
-	renderSuggestion(item: { mode: PickMode; label: string; note: string }, el: HTMLElement): void {
+	renderSuggestion(item: { value: T; label: string; note: string }, el: HTMLElement): void {
 		el.createDiv({ text: item.label });
-		el.createEl("small", { cls: "sfsc-embed-pick-note", text: item.note });
+		if (item.note) el.createEl("small", { cls: "sfsc-embed-pick-note", text: item.note });
 	}
 
-	onChooseSuggestion(item: { mode: PickMode; label: string; note: string }): void {
-		this.onChoose(item.mode);
+	onChooseSuggestion(item: { value: T; label: string; note: string }): void {
+		this.onChoose(item.value);
+	}
+}
+
+class FolderSuggestModal extends SuggestModal<string> {
+	private readonly folders: string[];
+
+	constructor(app: App, private readonly onChoose: (folder: string) => void) {
+		super(app);
+		this.setPlaceholder("Folder…");
+		this.limit = 200;
+		this.folders = app.vault
+			.getAllLoadedFiles()
+			.filter((f): f is TFolder => f instanceof TFolder)
+			.map((f) => (f.isRoot() ? "/" : f.path))
+			.sort((a, b) => a.localeCompare(b));
+	}
+
+	getSuggestions(query: string): string[] {
+		const q = query.trim().toLowerCase();
+		return q ? this.folders.filter((f) => f.toLowerCase().includes(q)) : this.folders;
+	}
+
+	renderSuggestion(folder: string, el: HTMLElement): void {
+		el.createDiv({ text: folder === "/" ? "The whole vault" : folder });
+		el.createEl("small", { cls: "sfsc-embed-pick-note", text: plural(embedFolderFiles(this.app, folder).length, "note", "notes") });
+	}
+
+	onChooseSuggestion(folder: string): void {
+		this.onChoose(folder);
+	}
+}
+
+/** Tick several sections; they are embedded in the order they were ticked. */
+class PickSectionsModal extends Modal {
+	private picked: Section[];
+	private done = false;
+
+	constructor(
+		app: App,
+		private readonly name: string,
+		private readonly sections: Section[],
+		initial: EmbedPick[],
+		private readonly onBack: (() => void) | null,
+		private readonly onDone: (picks: EmbedPick[]) => void,
+	) {
+		super(app);
+		this.picked = initial
+			.map((pick) => {
+				const same = sections.filter((s) => s.title === pick.title);
+				return same[Math.min(pick.nth, same.length) - 1];
+			})
+			.filter((x): x is Section => !!x);
+	}
+
+	onOpen(): void {
+		this.setTitle(`Pick sections of ${this.name}`);
+		this.modalEl.addClass("sfsc-embed-set-modal");
+		const search = this.contentEl.createEl("input", { cls: "sfsc-embed-set-search", type: "text", placeholder: "Filter the list…" });
+		const list = this.contentEl.createDiv({ cls: "sfsc-embed-set-list" });
+		const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
+		if (this.onBack) {
+			const back = buttons.createEl("button", { cls: "sfsc-embed-pick-back", text: "Back" });
+			back.addEventListener("click", () => {
+				this.done = true;
+				this.close();
+				this.onBack?.();
+			});
+		}
+		const go = buttons.createEl("button", { cls: "mod-cta" });
+		const draw = (): void => {
+			list.empty();
+			const needle = searchFold(search.value.trim());
+			for (const section of this.sections) {
+				if (needle && !searchFold(section.raw).includes(needle)) continue;
+				const at = this.picked.indexOf(section);
+				const row = list.createEl("label", { cls: "sfsc-embed-set-row" });
+				const box = row.createEl("input", { type: "checkbox" });
+				box.checked = at >= 0;
+				row.createSpan({ cls: "sfsc-embed-set-order", text: at >= 0 ? String(at + 1) : "" });
+				const text = row.createDiv({ cls: "sfsc-embed-set-text" });
+				text.createDiv({ text: section.title || "(untitled)" });
+				const excerpt = deckExcerpt(section.body, 1, 90);
+				if (excerpt) text.createEl("small", { cls: "sfsc-embed-pick-note", text: excerpt });
+				box.addEventListener("change", () => {
+					if (box.checked) this.picked.push(section);
+					else this.picked = this.picked.filter((s) => s !== section);
+					draw();
+				});
+			}
+			if (!list.childElementCount) list.createDiv({ cls: "sfsc-embed-empty", text: "No matching section." });
+			go.setText(this.picked.length ? `Embed ${plural(this.picked.length)}` : "Embed");
+			go.disabled = !this.picked.length;
+		};
+		search.addEventListener("input", draw);
+		go.addEventListener("click", () => {
+			this.done = true;
+			this.close();
+			this.onDone(
+				this.picked.map((section) => ({
+					title: section.title,
+					nth: this.sections.filter((s) => s.title === section.title && s.headingLine < section.headingLine).length + 1,
+				})),
+			);
+		});
+		draw();
+		search.focus();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+/** Every rule a set can have, on one form, with a running count of what matches. */
+class SetFilterModal extends Modal {
+	private readonly draft: EmbedCriteria;
+
+	constructor(
+		app: App,
+		private readonly name: string,
+		private readonly sources: EmbedSource[],
+		initial: EmbedCriteria,
+		private readonly onBack: (() => void) | null,
+		private readonly onDone: (criteria: EmbedCriteria) => void,
+	) {
+		super(app);
+		this.draft = { ...initial, picks: [] };
+	}
+
+	onOpen(): void {
+		const d = this.draft;
+		this.setTitle(`H${d.level} sections of ${this.name}`);
+		this.modalEl.addClass("sfsc-embed-set-modal");
+		const el = this.contentEl;
+		const preview = createDiv({ cls: "sfsc-embed-set-preview" });
+		const update = (): void => {
+			const found = matchEmbedSet(this.sources, d);
+			preview.empty();
+			preview.createDiv({ cls: "sfsc-embed-set-count", text: `${describeEmbedSet(d)}: ${found.length ? plural(found.length) : "none"} now` });
+			if (found.length) {
+				const titles = found.slice(0, 8).map((m) => m.section.title || "(untitled)");
+				preview.createEl("small", { cls: "sfsc-embed-pick-note", text: titles.join(" · ") + (found.length > 8 ? " …" : "") });
+			}
+		};
+
+		const everything = this.sources.flatMap((src) => parseSections(src.lines, d.level));
+		const tagIds = `sfsc-embed-tags-${Date.now()}`;
+		const tagList = el.createEl("datalist", { attr: { id: tagIds } });
+		const tags = new Set<string>();
+		for (const section of everything) for (const tag of textTags(section.raw)) tags.add(tag);
+		for (const tag of [...tags].sort()) tagList.createEl("option", { value: `#${tag}` });
+		const cleanTag = (v: string): string => v.trim().replace(/^#+/, "");
+
+		const text = (name: string, desc: string, get: () => string, set: (v: string) => void, list = ""): void => {
+			new Setting(el).setName(name).setDesc(desc).addText((t) => {
+				t.setValue(get()).onChange((v) => {
+					set(v);
+					update();
+				});
+				if (list) t.inputEl.setAttr("list", list);
+			});
+		};
+		const pick = (name: string, desc: string, options: [string, string][], get: () => string, set: (v: string) => void): void => {
+			new Setting(el).setName(name).setDesc(desc).addDropdown((dd) => {
+				for (const [value, label] of options) dd.addOption(value, label);
+				dd.setValue(get()).onChange((v) => {
+					set(v);
+					update();
+				});
+			});
+		};
+
+		text("Tagged", "Sections carrying this tag; a nested tag counts.", () => (d.tag ? `#${d.tag}` : ""), (v) => (d.tag = cleanTag(v)), tagIds);
+		text("Not tagged", "Leave out sections carrying this tag.", () => (d.notTag ? `#${d.notTag}` : ""), (v) => (d.notTag = cleanTag(v)), tagIds);
+		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()));
+		text("Not containing", "Leave out sections with this text.", () => d.notFilter, (v) => (d.notFilter = v.trim()));
+		pick("Tasks", "Narrow by the section's tasks.", [["", "Any"], ...EMBED_TASKS.map((o): [string, string] => [o.value, o.label])], () => d.tasks, (v) => (d.tasks = v as EmbedTasks));
+		const dates: [string, string][] = [["", "Any"], ...EMBED_DATES.map((o): [string, string] => [o.value, o.label])];
+		if (d.date && !dates.some(([v]) => v === d.date)) dates.push([d.date, d.date.replace("-", " ") + " days"]);
+		pick("Heading date", "For headings holding a date like 2026-12-09.", dates, () => d.date, (v) => (d.date = v));
+		const colors: [string, string][] = [["", "Any"], ["any", "Any color (not plain)"], ...CARD_COLORS.map(([name]): [string, string] => [name, name.charAt(0).toUpperCase() + name.slice(1)])];
+		pick("Card color", "The color given to the card in the cards view.", colors, () => d.color, (v) => (d.color = v));
+		if (!d.folder && this.sources.length === 1) {
+			const lines = this.sources[0].lines;
+			const heads = parseAncestorHeadings(lines, d.level).map((h) => lines[h.line].trim());
+			const options: [string, string][] = [["", "Anywhere"], ...[...new Set(heads)].map((h): [string, string] => [h, h])];
+			if (d.under && !options.some(([v]) => v === d.under)) options.push([d.under, d.under]);
+			if (options.length > 1) pick("Under the heading", "Only sections beneath this heading.", options, () => d.under, (v) => (d.under = v));
+		}
+		pick("Order", "How the sections are sorted.", EMBED_SORTS.map((o): [string, string] => [o.value, o.label]), () => d.sort, (v) => (d.sort = v as EmbedSort));
+		const keep = d.limit ? `${d.limit < 0 ? "last " : ""}${Math.abs(d.limit)}` : "";
+		text("Keep only", "A number for the first few, or “last 5” for the last few. Empty keeps all.", () => keep, (v) => {
+			const m = /^(first|last)?\s*(\d+)$/i.exec(v.trim());
+			d.limit = m ? (m[1]?.toLowerCase() === "last" ? -1 : 1) * Number(m[2]) : 0;
+		});
+
+		el.appendChild(preview);
+		const buttons = el.createDiv({ cls: "modal-button-container" });
+		if (this.onBack) {
+			const back = buttons.createEl("button", { cls: "sfsc-embed-pick-back", text: "Back" });
+			back.addEventListener("click", () => {
+				this.close();
+				this.onBack?.();
+			});
+		}
+		const go = buttons.createEl("button", { cls: "mod-cta", text: this.onBack ? "Embed" : "Save" });
+		go.addEventListener("click", () => {
+			this.close();
+			this.onDone({ ...d });
+		});
+		update();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
 	}
 }
 
@@ -546,83 +1095,193 @@ class TextFilterModal extends SuggestModal<{ all: number } | Section> {
 	}
 }
 
+/** A button in a picker's footer, after Back. */
+function addPickerButton<T>(modal: SuggestModal<T>, label: string, run: () => void): void {
+	const btn = createEl("button", { cls: "sfsc-embed-pick-back", text: label });
+	btn.addEventListener("click", (evt) => {
+		evt.preventDefault();
+		modal.close();
+		run();
+	});
+	modal.modalEl.querySelector(".prompt-instructions .sfsc-embed-pick-back")?.after(btn);
+}
+
 /**
- * The picker: the note, then a heading level (skipped when the note has only one), then
- * what to embed — one section, the sections with a tag, those containing some text, or
- * all of them — and that choice's own step. Each step can go back to the one before it.
+ * The picker: the note (or a folder of notes), then a heading level (skipped when there
+ * is only one), then what to embed — one section, several picked by hand, or a set that
+ * follows a rule — and that choice's own step. Each step can go back to the one before.
  */
-export function pickSection(plugin: SectionCardsPlugin, onPick: (target: EmbedTarget) => void): void {
+export function pickSection(plugin: SectionCardsPlugin, onPick: (criteria: EmbedCriteria) => void): void {
 	const app = plugin.app;
 
 	const chooseFile = (): void => {
-		const modal = new FileSuggestModal(app, plugin, (path) => void fileChosen(path));
+		const modal = new FileSuggestModal(app, plugin, (path) => {
+			const file = app.vault.getAbstractFileByPath(path);
+			if (file instanceof TFile) void sourceChosen(file, "");
+		});
 		addPickerBack(modal, "Cancel", () => {});
+		addPickerButton(modal, "A whole folder…", chooseFolder);
 		modal.open();
 	};
 
-	const fileChosen = async (path: string): Promise<void> => {
-		const file = app.vault.getAbstractFileByPath(path);
-		if (!(file instanceof TFile)) return;
-		const lines = (await app.vault.cachedRead(file)).split(/\r?\n/);
-		const levels = headingLevelsIn(lines).map((level) => ({ level, count: parseSections(lines, level).length }));
+	const chooseFolder = (): void => {
+		const modal = new FolderSuggestModal(app, (folder) => void sourceChosen(null, folder));
+		addPickerBack(modal, "Back", chooseFile);
+		modal.open();
+	};
+
+	const sourceChosen = async (file: TFile | null, folder: string): Promise<void> => {
+		const backToSource = file ? chooseFile : chooseFolder;
+		const name = file ? file.basename : folder === "/" ? "the vault" : (folder.split("/").pop() ?? folder);
+		const sources = await loadEmbedSources(plugin, file ? [file] : embedFolderFiles(app, folder));
+		const levels = [1, 2, 3, 4, 5, 6]
+			.map((level) => ({
+				level,
+				count: sources.reduce((n, src) => n + (headingLevelsIn(src.lines).includes(level) ? parseSections(src.lines, level).length : 0), 0),
+			}))
+			.filter((l) => l.count > 0);
 		if (!levels.length) {
-			new Notice(`${file.basename} has no headings to embed — pick another note.`);
-			chooseFile();
+			new Notice(`${file ? file.basename : "That folder"} has no headings to embed — pick another.`);
+			backToSource();
 			return;
 		}
 
 		const chooseLevel = (): void => {
 			const modal = new LevelSuggestModal(app, levels, chooseMode);
-			modal.setPlaceholder(`Heading level in ${file.basename}…`);
-			addPickerBack(modal, "Back", chooseFile);
+			modal.setPlaceholder(`Heading level in ${name}…`);
+			addPickerBack(modal, "Back", backToSource);
 			modal.open();
 		};
 
 		const chooseMode = (level: number): void => {
-			const sections = parseSections(lines, level);
+			const base: EmbedCriteria = { ...blankCriteria(), file: file?.path ?? "", folder, level };
+			const all = matchEmbedSet(sources, base);
+			const sections = all.map((m) => m.section);
+			const fileOf = new Map(all.map((m) => [m.section, m.file]));
+			const count = (over: Partial<EmbedCriteria>): number => matchEmbedSet(sources, { ...base, ...over }).length;
+			const again = (): void => chooseMode(level);
+			const set = (over: Partial<EmbedCriteria>): void => onPick({ ...base, ...over });
+			const one = (section: Section): void => {
+				const from = fileOf.get(section);
+				if (!from) return;
+				const nth = all.filter((m) => m.file === from && m.section.title === section.title && m.section.headingLine < section.headingLine).length + 1;
+				onPick({ ...blankCriteria(), file: from.path, level, title: section.title, nth });
+			};
+			const step = <T>(next: SuggestModal<T>, placeholder?: string): void => {
+				if (placeholder) next.setPlaceholder(placeholder);
+				addPickerBack(next, "Back", again);
+				next.open();
+			};
+			const choices = <T>(placeholder: string, items: { value: T; label: string; note: string }[], run: (value: T) => void): void =>
+				step(new ChoiceModal(app, items, run), placeholder);
+
 			const counts = new Map<string, number>();
 			for (const section of sections) for (const tag of textTags(section.raw)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-			const tags = [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-			const again = (): void => chooseMode(level);
-			const one = (section: Section): void => {
-				const nth = sections.filter((s) => s.title === section.title && s.headingLine < section.headingLine).length + 1;
-				onPick({ file, level, title: section.title, nth, tag: "", filter: "" });
-			};
-			const set = (tag: string, filter: string): void => onPick({ file, level, title: "", nth: 1, tag, filter });
+			const tags = [...counts].map(([tag, n]) => ({ tag, count: n })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+			const colored = new Map<string, number>();
+			for (const m of all) {
+				const color = plugin.getCardColors(m.file.path)[m.section.headingRaw];
+				if (color) colored.set(color, (colored.get(color) ?? 0) + 1);
+			}
+			const parents = file ? [...new Set(parseAncestorHeadings(sources[0].lines, level).map((h) => sources[0].lines[h.line].trim()))] : [];
+			const dated = count({ date: "dated" });
 			const n = sections.length;
-			const modal = new ModeSuggestModal(
-				app,
-				[
-					{ mode: "one", label: "One section", note: `Choose from the ${n} H${level} ${n === 1 ? "section" : "sections"}` },
-					{ mode: "tag", label: "Sections with a tag", note: tags.length ? `${tags.length} ${tags.length === 1 ? "tag" : "tags"} in use: ${tags.slice(0, 4).map((t) => "#" + t.tag).join(" ")}` : "None of them has a tag yet" },
-					{ mode: "text", label: "Sections containing text", note: "Type the text; the embed keeps up as the note changes" },
-					{ mode: "all", label: `All H${level} sections`, note: `${n} now, and any added later` },
-				],
-				(mode) => {
-					if (mode === "all") {
-						set("", "");
-						return;
-					}
-					const step = <T>(next: SuggestModal<T>, placeholder?: string): void => {
-						if (placeholder) next.setPlaceholder(placeholder);
-						addPickerBack(next, "Back", again);
-						next.open();
-					};
-					if (mode === "one") step(new SectionSuggestModal(app, sections, one), `Section in ${file.basename}…`);
-					else if (mode === "tag") step(new TagSuggestModal(app, tags, (tag) => set(tag, "")), `Tag on the H${level} sections of ${file.basename}…`);
-					else {
-						step(
-							new TextFilterModal(app, sections, (choice) => {
-								if ("section" in choice) one(choice.section);
-								else set("", choice.filter);
-							}),
-						);
-					}
-				},
-			);
-			modal.setPlaceholder(`What to embed from ${file.basename}…`);
-			// A note with one heading level skipped that step, so back is the note again.
-			addPickerBack(modal, "Back", levels.length > 1 ? chooseLevel : chooseFile);
+
+			const modes: { value: () => void; label: string; note: string }[] = [];
+			if (file) {
+				modes.push({ label: "One section", note: `Choose from the ${plural(n, `H${level} section`, `H${level} sections`)}`, value: () => step(new SectionSuggestModal(app, sections, one), `Section in ${name}…`) });
+				modes.push({
+					label: "Several sections, picked by hand",
+					note: "Tick the ones you want; they keep the order you tick them in",
+					value: () =>
+						new PickSectionsModal(app, name, sections, [], again, (picks) => {
+							if (picks.length === 1) onPick({ ...blankCriteria(), file: file.path, level, title: picks[0].title, nth: picks[0].nth });
+							else set({ picks });
+						}).open(),
+				});
+			}
+			modes.push({
+				label: "Sections with a tag",
+				note: tags.length ? `${plural(tags.length, "tag", "tags")} in use: ${tags.slice(0, 4).map((t) => "#" + t.tag).join(" ")}` : "None of them has a tag yet",
+				value: () => step(new TagSuggestModal(app, tags, (tag) => set({ tag })), `Tag on the H${level} sections of ${name}…`),
+			});
+			modes.push({
+				label: "Sections containing text",
+				note: "Type the text; the embed keeps up as the note changes",
+				value: () =>
+					step(
+						new TextFilterModal(app, sections, (choice) => {
+							if ("section" in choice) one(choice.section);
+							else set({ filter: choice.filter });
+						}),
+					),
+			});
+			modes.push({
+				label: "Sections by their tasks",
+				note: `${plural(count({ tasks: "open" }))} with open tasks`,
+				value: () =>
+					choices(
+						"Which sections, by their tasks…",
+						EMBED_TASKS.map((o) => ({ value: o.value, label: o.label, note: `${plural(count({ tasks: o.value }))} now` })),
+						(tasks) => set({ tasks }),
+					),
+			});
+			modes.push({
+				label: "Sections by the date in their heading",
+				note: dated ? `${plural(dated)} with a date like 2026-12-09` : "No heading here holds a date yet",
+				value: () =>
+					choices(
+						"Which dates…",
+						EMBED_DATES.map((o) => ({ value: o.value, label: o.label, note: `${plural(count({ date: o.value }))} now` })),
+						(date) => set({ date, sort: date === "dated" || date === "past" || date.startsWith("last") ? "newest" : "" }),
+					),
+			});
+			modes.push({
+				label: "Sections by card color",
+				note: colored.size ? `In use: ${[...colored.keys()].join(", ")}` : "No card here has a color yet",
+				value: () =>
+					choices(
+						"Which color…",
+						[
+							{ value: "any", label: "Any color", note: `${plural(count({ color: "any" }))} now` },
+							...CARD_COLORS.map(([color]) => ({ value: color, label: color.charAt(0).toUpperCase() + color.slice(1), note: `${plural(colored.get(color) ?? 0)} now` })),
+						],
+						(color) => set({ color }),
+					),
+			});
+			if (parents.length) {
+				modes.push({
+					label: "Sections under a heading",
+					note: `${plural(parents.length, "heading", "headings")} above H${level}`,
+					value: () =>
+						choices(
+							"Under which heading…",
+							parents.map((under) => ({ value: under, label: under.replace(/^#+\s+/, ""), note: `${under.replace(/\s.*$/, "").length === 1 ? "H1" : "H" + under.replace(/\s.*$/, "").length} · ${plural(count({ under }))}` })),
+							(under) => set({ under }),
+						),
+				});
+			}
+			modes.push({
+				label: "The first or last few",
+				note: "By position, so the newest entries stay in view",
+				value: () =>
+					choices(
+						"How many…",
+						[3, 5, 10, -3, -5, -10].map((limit) => ({ value: limit, label: `${limit > 0 ? "First" : "Last"} ${Math.abs(limit)}`, note: limit > 0 ? "From the top of the note" : "From the end of the note" })),
+						(limit) => set({ limit }),
+					),
+			});
+			modes.push({ label: `All H${level} sections`, note: `${n} now, and any added later`, value: () => set({}) });
+			modes.push({
+				label: "Combine rules…",
+				note: "Tags, text, exclusions, tasks, dates, color, order and how many — together",
+				value: () => new SetFilterModal(app, name, sources, base, again, onPick).open(),
+			});
+
+			const modal = new ChoiceModal(app, modes, (run) => run());
+			modal.setPlaceholder(`What to embed from ${name}…`);
+			// With one heading level that step was skipped, so back is the note again.
+			addPickerBack(modal, "Back", levels.length > 1 ? chooseLevel : backToSource);
 			modal.open();
 		};
 
@@ -635,16 +1294,11 @@ export function pickSection(plugin: SectionCardsPlugin, onPick: (target: EmbedTa
 
 /** A pick as a block spec, keeping the look (`from`) of the block it replaces. A set
  * starts as a grid: its sections are cards whichever way it is drawn. */
-export function specFromPick(pick: EmbedTarget, from?: EmbedSpec): EmbedSpec {
+export function specFromPick(pick: EmbedCriteria, from?: EmbedSpec): EmbedSpec {
 	const set = !pick.title;
 	const keepView = from && isEmbedSet(from) === set;
 	return {
-		file: pick.file.path,
-		level: pick.level,
-		title: pick.title,
-		nth: pick.nth,
-		tag: pick.tag,
-		filter: pick.filter,
+		...pick,
 		style: from?.style ?? "card",
 		view: keepView ? from.view : set ? "grid" : "text",
 		zoom: from?.zoom ?? 100,
@@ -686,6 +1340,8 @@ interface EditSession {
 /** Something in an embed that is edited, added to, and colored as one: the embedded
  * section itself, or one of its sub-sections drawn as a small card. */
 interface EmbedUnit {
+	/** The note the section is in. */
+	file: TFile;
 	section: Section;
 	level: number;
 	/** What wears the editing ring: the embed's root, or the sub-card. */
@@ -702,7 +1358,7 @@ const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .c
 
 /** One rendered embed block. */
 export class SectionEmbed extends MarkdownRenderChild {
-	/** The note the block names, once found. */
+	/** The note the block names, once found (null for a set over a folder). */
 	file: TFile | null = null;
 	private readonly app: App;
 	private readonly spec: EmbedSpec;
@@ -742,7 +1398,14 @@ export class SectionEmbed extends MarkdownRenderChild {
 
 	/** Whether a change to the note at `path` could change what this shows. */
 	shows(path: string): boolean {
+		if (this.spec.folder && isEmbedSet(this.spec)) return this.spec.folder === path || inEmbedFolder(path, this.spec.folder);
 		return !this.file || this.file.path === path;
+	}
+
+	/** Whether the note at `path` is one this draws from. */
+	watches(path: string): boolean {
+		if (this.spec.folder && isEmbedSet(this.spec)) return inEmbedFolder(path, this.spec.folder);
+		return this.file?.path === path;
 	}
 
 	/** Redraw from the note as it now stands (a no-op while the text is being edited,
@@ -762,32 +1425,52 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const seq = ++this.renderSeq;
 		const spec = this.spec;
 		const set = isEmbedSet(spec);
-		if (!spec.file || (!spec.title && !set)) {
+		const overFolder = set && !!spec.folder;
+		if (overFolder ? false : !spec.file || (!spec.title && !set)) {
 			this.showProblem("A section embed needs a “file:” line and a “heading:” line (or a “level:” line, for a set).");
 			return;
 		}
-		const file = resolveEmbedFile(this.app, spec.file, this.ctx.sourcePath);
-		this.file = file;
-		if (!file) {
-			this.showProblem(`The note “${spec.file}” wasn't found.`);
-			return;
+		let file: TFile | null = null;
+		let files: TFile[];
+		if (overFolder) {
+			this.file = null;
+			if (spec.folder !== "/" && !(this.app.vault.getAbstractFileByPath(spec.folder) instanceof TFolder)) {
+				this.showProblem(`The folder “${spec.folder}” wasn't found.`);
+				return;
+			}
+			files = embedFolderFiles(this.app, spec.folder, this.ctx.sourcePath);
+		} else {
+			file = resolveEmbedFile(this.app, spec.file, this.ctx.sourcePath);
+			this.file = file;
+			if (!file) {
+				this.showProblem(`The note “${spec.file}” wasn't found.`);
+				return;
+			}
+			files = [file];
 		}
-		const text = await this.app.vault.cachedRead(file);
+		const sources = await loadEmbedSources(this.plugin, files);
 		if (seq !== this.renderSeq || this.session) return;
-		const lines = text.split(/\r?\n/);
+		const sourceName = file ? file.basename : spec.folder === "/" ? "The vault" : (spec.folder.split("/").pop() ?? spec.folder);
+		const sourcePath = file ? file.path : spec.folder;
 
 		// One section (with, perhaps, its sub-sections drawn as cards) — or a set, which
 		// has no section of its own: just the matching ones, as cards.
 		let section: Section | null = null;
 		let level = spec.level;
-		let below: EmbedSubsections | null;
-		let subs: EmbedSubsections | null;
+		let subLevel = 0;
+		let preamble = "";
+		let cards: EmbedMatch[] | null = null;
+		let more = 0;
 		let key: string;
 		const label = set ? describeEmbedSet(spec) : spec.title;
 		if (set) {
-			key = embedKey(file.path, level, `*#${spec.tag}*${spec.filter}`, 0);
-			below = subs = { level, preamble: "", sections: selectEmbedSections(lines, spec) };
-		} else {
+			key = embedKey(sourcePath, level, `*${formatEmbedSpec({ ...spec, style: "card", view: "text", zoom: 100, showTitle: true, chain: [] })}`, 0);
+			const found = matchEmbedSet(sources, spec);
+			more = Math.max(0, found.length - EMBED_MAX_SHOWN);
+			cards = found.slice(0, EMBED_MAX_SHOWN);
+			subLevel = level;
+		} else if (file) {
+			const lines = sources[0].lines;
 			const found = findEmbedSection(lines, spec);
 			if (!found) {
 				this.showProblem(`“${spec.title}” isn't a heading in ${file.basename}.`);
@@ -795,9 +1478,13 @@ export class SectionEmbed extends MarkdownRenderChild {
 			}
 			({ section, level } = found);
 			key = embedKey(file.path, level, spec.title, spec.nth);
-			below = embedSubsections(lines, section, level);
-			subs = spec.view !== "text" ? below : null;
-		}
+			const below = embedSubsections(lines, section, level);
+			subLevel = below?.level ?? 0;
+			if (below && spec.view !== "text") {
+				preamble = below.preamble;
+				cards = below.sections.map((sub) => ({ file, section: sub }));
+			}
+		} else return;
 		if (spec.chain.includes(key)) {
 			this.showProblem(`“${label}” is embedded inside itself.`);
 			return;
@@ -806,17 +1493,16 @@ export class SectionEmbed extends MarkdownRenderChild {
 			this.showProblem("Embeds are nested too deeply to show this one.");
 			return;
 		}
-		const colors = this.plugin.getCardColors(file.path);
-		const colorOf = (headingRaw: string): string => {
-			const saved = colors[headingRaw];
+		const colorOf = (path: string, headingRaw: string): string => {
+			const saved = this.plugin.getCardColors(path)[headingRaw];
 			return saved && CARD_COLORS.some(([name]) => name === saved) ? saved : "";
 		};
-		const drawn = [...(section ? [section] : []), ...(subs?.sections ?? [])];
-		const shown = [file.path, set ? "set" : "one", ...drawn.map((d) => (d === section || set ? d.raw : "") + "\u0001" + colorOf(d.headingRaw))].join("\u0000");
+		const drawn: EmbedMatch[] = [...(section && file ? [{ file, section }] : []), ...(cards ?? [])];
+		const shown = [sourcePath, set ? "set" : "one", String(more), ...drawn.map((d) => `${d.file.path}\u0001${d.section === section || set ? d.section.raw : ""}\u0001${colorOf(d.file.path, d.section.headingRaw)}`)].join("\u0000");
 		if (!force && shown === this.shownKey && this.root?.isConnected) {
 			// Same text, but the lines may have moved: the units keep their places.
 			drawn.forEach((d, i) => {
-				if (this.units[i]) this.units[i].section = d;
+				if (this.units[i]) this.units[i].section = d.section;
 			});
 			return;
 		}
@@ -827,54 +1513,56 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (spec.zoom !== 100) root.setCssProps({ "--sfsc-embed-zoom": String(spec.zoom / 100) });
 		const scope = new Component();
 		this.addChild(scope);
-		const draw = async (markdown: string, into: HTMLElement): Promise<void> => {
-			await MarkdownRenderer.render(this.app, bodyForRender(markNestedEmbeds(markdown, chain)), into, file.path, scope);
+		const draw = async (markdown: string, into: HTMLElement, path: string): Promise<void> => {
+			await MarkdownRenderer.render(this.app, bodyForRender(markNestedEmbeds(markdown, chain)), into, path, scope);
 		};
 
-		const color = section ? colorOf(section.headingRaw) : "";
+		const color = section && file ? colorOf(file.path, section.headingRaw) : "";
 		if (card && color) root.setAttr("data-sfsc-color", color);
 		let toolbarHost: HTMLElement;
 		if (spec.showTitle && card) {
 			const header = root.createDiv({ cls: "sfsc-embed-header" });
 			header.createDiv({ cls: "sfsc-embed-title", text: label || "(untitled)" });
-			header.createDiv({ cls: "sfsc-embed-source", text: file.basename });
+			header.createDiv({ cls: "sfsc-embed-source", text: sourceName });
 			toolbarHost = header.createDiv({ cls: "sfsc-embed-toolbar" });
 		} else {
 			// No title bar to sit in: the toolbar floats over the top right corner.
 			toolbarHost = root.createDiv({ cls: "sfsc-embed-toolbar is-floating" });
 			if (spec.showTitle) {
 				const heading = root.createDiv({ cls: "sfsc-embed-heading" });
-				if (section) await MarkdownRenderer.render(this.app, section.headingRaw, heading, file.path, scope);
-				else heading.createDiv({ cls: "sfsc-embed-set-caption", text: `${label} · ${file.basename}` });
+				if (section && file) await MarkdownRenderer.render(this.app, section.headingRaw, heading, file.path, scope);
+				else heading.createDiv({ cls: "sfsc-embed-set-caption", text: `${label} · ${sourceName}` });
 			}
 		}
 		const body = root.createDiv({ cls: "sfsc-embed-body" });
-		const main: EmbedUnit | null = section ? { section, level, frame: root, body, sub: false } : null;
+		const main: EmbedUnit | null = section && file ? { file, section, level, frame: root, body, sub: false } : null;
 		const units: EmbedUnit[] = main ? [main] : [];
-		if (section) {
-			const ownText = subs ? subs.preamble : section.body;
-			if (ownText.trim()) await draw(ownText, body);
-			else if (!subs) body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
-		} else if (!subs?.sections.length) {
-			body.createDiv({ cls: "sfsc-embed-empty", text: `No ${describeEmbedSet(spec).replace(/^All /, "")} in ${file.basename} yet.` });
+		if (section && file) {
+			const ownText = cards ? preamble : section.body;
+			if (ownText.trim()) await draw(ownText, body, file.path);
+			else if (!cards) body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
+		} else if (!cards?.length) {
+			body.createDiv({ cls: "sfsc-embed-empty", text: `Nothing in ${sourceName} matches yet.` });
 		}
 
-		if (subs) {
+		if (cards) {
 			// A set "as written" still has a frame per section (each is edited on its own),
 			// just without the card around it.
 			const holder = root.createDiv({ cls: `sfsc-embed-subs is-${spec.view === "text" ? "plain" : spec.view}` });
-			for (const sub of subs.sections) {
+			for (const sub of cards) {
 				const frame = holder.createDiv({ cls: "sfsc-embed-sub" });
-				const subColor = colorOf(sub.headingRaw);
+				const subColor = colorOf(sub.file.path, sub.section.headingRaw);
 				if (subColor) frame.setAttr("data-sfsc-color", subColor);
 				const header = frame.createDiv({ cls: "sfsc-embed-sub-header" });
-				header.createDiv({ cls: "sfsc-embed-sub-title", text: sub.title || "(untitled)" });
+				header.createDiv({ cls: "sfsc-embed-sub-title", text: sub.section.title || "(untitled)" });
+				if (overFolder) header.createDiv({ cls: "sfsc-embed-sub-source", text: sub.file.basename });
 				const subBody = frame.createDiv({ cls: "sfsc-embed-sub-body" });
-				if (sub.body.trim()) await draw(sub.body, subBody);
-				const unit: EmbedUnit = { section: sub, level: subs.level, frame, body: subBody, sub: true };
+				if (sub.section.body.trim()) await draw(sub.section.body, subBody, sub.file.path);
+				const unit: EmbedUnit = { file: sub.file, section: sub.section, level: subLevel, frame, body: subBody, sub: true };
 				this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
 				units.push(unit);
 			}
+			if (more) root.createDiv({ cls: "sfsc-embed-empty", text: `…and ${more} more not shown. Narrow the set to see them.` });
 		}
 		if (seq !== this.renderSeq || this.session) {
 			this.removeChild(scope);
@@ -882,7 +1570,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 		}
 		this.buildToolbar(toolbarHost, main);
 		this.units = units;
-		this.subLevel = below?.level ?? 0;
+		this.subLevel = subLevel;
 		this.wire(root);
 		this.swap(root, scope);
 		this.shownKey = shown;
@@ -926,8 +1614,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 	 * short one that fits its narrower title bar.
 	 */
 	private buildToolbar(host: HTMLElement, unit: EmbedUnit | null): void {
-		const file = this.file;
-		if (!file) return;
+		const file = unit?.file ?? this.file;
 		const button = (icon: string | [string, string], label: string, run: (evt: MouseEvent, btn: HTMLElement) => void): void => {
 			const btn = host.createEl("button", { cls: "sfsc-embed-tool clickable-icon" });
 			if (typeof icon === "string") fastIcon(btn, icon);
@@ -959,8 +1646,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 			if (zoom > EMBED_ZOOM_MIN) button("zoom-out", `Smaller text (now ${zoom}%)`, () => this.zoomBy(-EMBED_ZOOM_STEP));
 			if (zoom < EMBED_ZOOM_MAX) button("zoom-in", `Bigger text (now ${zoom}%)`, () => this.zoomBy(EMBED_ZOOM_STEP));
 		}
-		if (unit) button("external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
-		if (!unit?.sub) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit?.section.headingRaw));
+		if (unit) button("external-link", "Open this section in the note", () => void this.plugin.revealSection(unit.file, unit.section.headingLine));
+		if (!unit?.sub && file) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit?.section.headingRaw));
 		button("more-horizontal", "More", (evt) => (unit ? this.openMenu(evt, unit) : this.openSetMenu(evt)));
 	}
 
@@ -1018,8 +1705,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 	}
 
 	private async toggleTask(unit: EmbedUnit, box: HTMLInputElement): Promise<void> {
-		const file = this.file;
-		if (!file) return;
+		const file = unit.file;
 		// With sub-cards drawn, the section's own body shows only the text above them —
 		// whose tasks are still the section's first, so the count holds either way.
 		const nth = this.taskBoxes(unit).indexOf(box);
@@ -1037,8 +1723,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 
 	/** The right-click menu, and the toolbar's "More". */
 	private openMenu(evt: MouseEvent, unit: EmbedUnit): void {
-		const file = this.file;
-		if (!file) return;
+		const file = unit.file;
 		const { section } = unit;
 		const menu = new Menu();
 		menu.addItem((item) => item.setTitle("Edit").setIcon("pencil").onClick(() => this.startEditing(unit)));
@@ -1077,16 +1762,23 @@ export class SectionEmbed extends MarkdownRenderChild {
 	/** A set's menu: there is no one section to act on, only the block. */
 	private openSetMenu(evt: MouseEvent): void {
 		const file = this.file;
-		if (!file) return;
 		const menu = new Menu();
-		menu.addItem((item) =>
-			item
-				.setTitle("Open the note as cards")
-				.setIcon(DECK_ICON)
-				.onClick(() => void this.plugin.openCardsView(file.path)),
-		);
+		if (file) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Open the note as cards")
+					.setIcon(DECK_ICON)
+					.onClick(() => void this.plugin.openCardsView(file.path)),
+			);
+		}
 		if (!this.nested) {
-			menu.addSeparator();
+			if (file) menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle(this.spec.picks.length ? "Change the picked sections…" : "Change what this set shows…")
+					.setIcon("list-filter")
+					.onClick(() => void this.editSet()),
+			);
 			this.addLookItems(menu, evt);
 			this.addBlockItems(menu);
 		}
@@ -1214,8 +1906,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 
 	/** The card colors — the same ones, kept in the same place, as the note's cards. */
 	private openColorMenu(evt: MouseEvent, unit: EmbedUnit): void {
-		const file = this.file;
-		if (!file) return;
+		const file = unit.file;
 		const headingRaw = unit.section.headingRaw;
 		const current = this.plugin.getCardColors(file.path)[headingRaw];
 		const palette = this.plugin.palette();
@@ -1249,6 +1940,25 @@ export class SectionEmbed extends MarkdownRenderChild {
 	private addBlockItems(menu: Menu): void {
 		menu.addItem((item) => item.setTitle("Embed something else…").setIcon("replace").onClick(() => this.chooseSection()));
 		menu.addItem((item) => item.setTitle("Remove this embed").setIcon("trash-2").onClick(() => void this.updateBlock(null)));
+	}
+
+	/** Reopen a set's rules (or its hand-picked list) with what the block says now. */
+	private async editSet(): Promise<void> {
+		const spec = this.spec;
+		const files = spec.folder ? embedFolderFiles(this.app, spec.folder, this.ctx.sourcePath) : this.file ? [this.file] : [];
+		const sources = await loadEmbedSources(this.plugin, files);
+		if (!sources.length) {
+			new Notice("There is nothing to choose from yet.");
+			return;
+		}
+		const name = this.file ? this.file.basename : spec.folder === "/" ? "the vault" : (spec.folder.split("/").pop() ?? spec.folder);
+		const { style, view, zoom, showTitle, chain, ...criteria } = spec;
+		const save = (next: EmbedCriteria): void => void this.updateBlock({ ...next, style, view, zoom, showTitle, chain });
+		if (spec.picks.length && this.file) {
+			new PickSectionsModal(this.app, name, parseSections(sources[0].lines, spec.level), spec.picks, null, (picks) => save({ ...criteria, picks })).open();
+		} else {
+			new SetFilterModal(this.app, name, sources, criteria, null, save).open();
+		}
 	}
 
 	private chooseSection(): void {
@@ -1330,9 +2040,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 	}
 
 	private quickAdd(unit: EmbedUnit): void {
-		const file = this.file;
+		const file = unit.file;
 		const { section, level } = unit;
-		if (!file) return;
 		const { flipEnabled, flipMarker } = this.plugin.settings;
 		const marker = flipEnabled ? flipMarker : "";
 		const hasBack = !!marker && flipMarkerLine(section.body.split("\n"), marker) >= 0;
@@ -1344,9 +2053,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 	}
 
 	private promptRename(unit: EmbedUnit): void {
-		const file = this.file;
+		const file = unit.file;
 		const { section, level } = unit;
-		if (!file) return;
 		new TextInputModal(this.app, "Rename heading", section.title, "Rename", (value) => {
 			const title = value.trim();
 			if (!title || title === section.title) return;
@@ -1377,9 +2085,9 @@ export class SectionEmbed extends MarkdownRenderChild {
 	 * it, as it does on a card. Editing the embedded section itself while its sub-sections
 	 * are drawn as cards takes them into the editor too — they are part of its text. */
 	private startEditing(unit: EmbedUnit): void {
-		const file = this.file;
+		const file = unit.file;
 		const root = this.root;
-		if (!file || !root || this.session) return;
+		if (!root || this.session) return;
 		const { section, level, frame, body: bodyEl } = unit;
 		const title = section.title || "(untitled)";
 		frame.addClass("is-editing");

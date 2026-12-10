@@ -7598,6 +7598,76 @@ body.is-phone .section-cards-label {
 	border-color: var(--interactive-accent);
 }
 
+/* In a set over a folder, each card says which note it is from. */
+.sfsc-embed-sub-source {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+/* The set dialogs: the hand-pick list and the combine-rules form. */
+.sfsc-embed-set-search {
+	width: 100%;
+	margin-bottom: 8px;
+}
+
+.sfsc-embed-set-list {
+	max-height: 50vh;
+	overflow-y: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+}
+
+.sfsc-embed-set-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 6px 10px;
+	cursor: pointer;
+}
+
+.sfsc-embed-set-row:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.sfsc-embed-set-row > input[type="checkbox"] {
+	flex: none;
+	margin-top: 3px;
+}
+
+.sfsc-embed-set-order {
+	flex: none;
+	width: 1.4em;
+	text-align: center;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--interactive-accent);
+}
+
+.sfsc-embed-set-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.sfsc-embed-set-text > small {
+	display: block;
+}
+
+.sfsc-embed-set-preview {
+	margin-top: 12px;
+	padding: 8px 10px;
+	border-radius: var(--radius-s, 4px);
+	background-color: var(--background-secondary);
+}
+
+.sfsc-embed-set-count {
+	font-weight: var(--font-semibold);
+}
+
 /* What a set embeds, said above it when it has no title bar. */
 .sfsc-embed-set-caption {
 	padding: 2px 0;
