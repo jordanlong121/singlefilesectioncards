@@ -92,3 +92,4 @@ export const resolveSubpath = (cache, subpath) => {
 	const current = (cache.headings ?? []).find((h) => h.heading === last);
 	return current ? { type: "heading", current } : null;
 };
+export class MarkdownRenderChild {}

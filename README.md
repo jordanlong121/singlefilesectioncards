@@ -471,6 +471,35 @@ with the button in its strip. Desktop only.
 
 ![A sticky: one card in its own small window](screenshots/sticky.png)
 
+## Section embeds
+
+One section of a note can be shown inside any other note. In the editor, run **Embed a
+section from another note** (command palette, or the editor's right-click menu) and pick the
+note, then a heading level, then the section. That writes a small block:
+
+````
+```section-card
+file: Projects/Roadmap.md
+heading: ## Q3 goals
+style: card
+```
+````
+
+The section appears as a card (`style: card`) or as ordinary text (`style: text`), in both
+Reading view and Live Preview, and stays current as the other note changes. Checkboxes tick
+the task in the other note. Click or right-click the embed for its menu:
+
+- **Edit** — edit the section's text in place; it is saved to the note it lives in
+  (Ctrl/⌘+Enter saves, Esc cancels).
+- **Quick add**, **Rename heading**, **Copy text**.
+- **Open as cards**, **Open in the note**.
+- **Show as text / as a card**, **Hide / Show the heading**, **Embed a different section**,
+  **Remove this embed** (the section itself is never deleted).
+
+Renaming or moving the note, or renaming the heading from this plugin, updates the blocks
+that point at it. A heading renamed by typing in the note isn't followed — the embed then
+offers **Choose a section…**. When several headings share a title, `nth: 2` picks the second.
+
 ## The Deck
 
 The toolbar's deck button (or `D`) flips the view to thumbnails of your card notes —

@@ -39,6 +39,7 @@ import { SectionCardsSettingTab } from "./src/settings-tab";
 import { StructuredNoteModal, StructuredSpec, specFormat, structuredNoteContent, structuredPlacements, structuredNotePath } from "./src/structured";
 import { SectionCardsView } from "./src/view";
 import { DashSidebarView, VIEW_TYPE_DASH_SIDEBAR } from "./src/dashsidebar";
+import { EMBED_LANG, SectionEmbed, type EmbedSpec, insertSectionEmbed, rewriteEmbeds, followFileRename, followHeadingRename, resolveEmbedFile } from "./src/embed";
 import { NoteHistory, setNoteRecorder, changedViewKeys, viewChangeLabel, type NoteChange } from "./src/history";
 
 export * from "./src/settings";
@@ -65,6 +66,7 @@ export * from "./src/modals";
 export * from "./src/settings-tab";
 export * from "./src/structured";
 export * from "./src/view";
+export * from "./src/embed";
 
 /** The parts of Obsidian's internal EmptyView (the New tab screen) used here. */
 interface EmptyViewLike {
@@ -77,6 +79,8 @@ export default class SectionCardsPlugin extends Plugin {
 	settings: SectionCardsSettings = DEFAULT_SETTINGS;
 	/** Undo and redo for the cards' writes, per note (processNote records them). */
 	readonly history = new NoteHistory();
+	/** The section embeds now on screen in ordinary notes (each adds and removes itself). */
+	readonly embeds = new Set<SectionEmbed>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -89,6 +93,27 @@ export default class SectionCardsPlugin extends Plugin {
 
 		this.registerView(VIEW_TYPE_SECTION_CARDS, (leaf) => new SectionCardsView(leaf, this));
 		this.registerView(VIEW_TYPE_DASH_SIDEBAR, (leaf) => new DashSidebarView(leaf));
+
+		// A ```section-card block in any note shows a section of another note.
+		this.registerMarkdownCodeBlockProcessor(EMBED_LANG, (source, el, ctx) => {
+			ctx.addChild(new SectionEmbed(this, el, source, ctx));
+		});
+		this.addCommand({
+			id: "embed-section",
+			name: "Embed a section from another note",
+			editorCallback: (editor) => insertSectionEmbed(this, editor),
+		});
+		this.registerEvent(
+			this.app.workspace.on("editor-menu", (menu, editor) => {
+				menu.addItem((item) =>
+					item
+						.setTitle("Embed a section from another note…")
+						.setIcon(DECK_ICON)
+						.setSection("insert")
+						.onClick(() => insertSectionEmbed(this, editor)),
+				);
+			}),
+		);
 
 		this.addRibbonIcon(DECK_ICON, "Open section cards in a new tab", () => {
 			// Every click opens its own tab, even when one already shows the note.
@@ -217,6 +242,9 @@ export default class SectionCardsPlugin extends Plugin {
 					if (!(view instanceof SectionCardsView)) continue; // deferred placeholder
 					if (paths.has(view.filePath) && !view.isEditing() && !view.isMaximized()) void view.refresh();
 				}
+				for (const embed of this.embeds) {
+					if (embed.file && paths.has(embed.file.path)) void embed.refresh();
+				}
 			},
 			400,
 			true,
@@ -242,6 +270,47 @@ export default class SectionCardsPlugin extends Plugin {
 						.setSection("open")
 						.onClick(() => void this.openCardsView(file.path)),
 				);
+			}),
+		);
+
+		// Section embeds name their note by path: a renamed or moved note takes the
+		// blocks that name it along. Renames are gathered first — moving a folder
+		// reports every note in it — so the vault is searched once.
+		const renamedNotes = new Map<string, string>();
+		const flushRenamedNotes = debounce(
+			() => {
+				const moves = new Map(renamedNotes);
+				renamedNotes.clear();
+				void this.retargetEmbeds((spec) => {
+					for (const [from, to] of moves) {
+						const next = followFileRename(spec, from, to);
+						if (next) return next;
+					}
+					return null;
+				});
+			},
+			400,
+			true,
+		);
+		const refreshEmbedsOf = (path: string): void => {
+			for (const embed of this.embeds) {
+				if (embed.shows(path)) void embed.refresh();
+			}
+		};
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				if (!(file instanceof TFile) || file.extension !== "md") return;
+				renamedNotes.set(oldPath, file.path);
+				flushRenamedNotes();
+				refreshEmbedsOf(file.path);
+			}),
+		);
+		// A deleted note's embeds say so; a note that appears may be one a block was missing.
+		this.registerEvent(this.app.vault.on("delete", (file) => refreshEmbedsOf(file.path)));
+		this.registerEvent(
+			this.app.vault.on("create", (file) => {
+				if (!this.app.workspace.layoutReady) return; // the vault's own load reports every file
+				refreshEmbedsOf(file.path);
 			}),
 		);
 
@@ -1905,6 +1974,41 @@ export default class SectionCardsPlugin extends Plugin {
 			editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
 			editor.focus();
 		}
+	}
+
+	/**
+	 * Rewrite section-embed blocks across the vault: `change` returns a block's new
+	 * spec, or null to leave it. Only notes with a code block in them are read. Returns
+	 * how many notes changed.
+	 */
+	async retargetEmbeds(change: (spec: EmbedSpec, host: TFile) => EmbedSpec | null): Promise<number> {
+		let notes = 0;
+		for (const host of this.app.vault.getMarkdownFiles()) {
+			const cache = this.app.metadataCache.getFileCache(host);
+			if (cache && !cache.sections?.some((s) => s.type === "code")) continue;
+			const text = await this.app.vault.cachedRead(host);
+			if (!text.includes(EMBED_LANG)) continue;
+			if (rewriteEmbeds(text, (spec) => change(spec, host)) === text) continue;
+			await this.app.vault.process(host, (data) => rewriteEmbeds(data, (spec) => change(spec, host)));
+			notes++;
+		}
+		return notes;
+	}
+
+	/**
+	 * A heading was renamed (it now reads `newTitle`, on `headingLine` of `file`): the
+	 * embed blocks that name it follow, and those naming a namesake keep their section.
+	 */
+	async embedsFollowHeading(file: TFile, level: number, oldTitle: string, newTitle: string, headingLine: number): Promise<void> {
+		const sections = parseSections((await this.app.vault.read(file)).split(/\r?\n/), level);
+		const before = (title: string): number => sections.filter((s) => s.title === title && s.headingLine < headingLine).length + 1;
+		const oldNth = before(oldTitle);
+		const newNth = before(newTitle);
+		await this.retargetEmbeds((spec, host) =>
+			resolveEmbedFile(this.app, spec.file, host.path) === file
+				? followHeadingRename(spec, level, oldTitle, newTitle, oldNth, newNth)
+				: null,
+		);
 	}
 
 	/** The configured star emoji, falling back to the default when the setting is blank. */

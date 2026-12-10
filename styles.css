@@ -133,7 +133,8 @@ settings:
 }
 
 .section-cards-view,
-.sc-dash-sidebar {
+.sc-dash-sidebar,
+.sfsc-embed {
 	/* Masonry granularity: cards snap to a 4px vertical grid, so at most ~3px of
 	   rounding is added below any card. */
 	--sc-row-unit: 4px;
@@ -162,7 +163,8 @@ settings:
    with a light grey outline. These must be foreground-based (--mono-rgb-100 = black in
    light mode) or the border is white-on-white and the cards read as edgeless blocks. */
 .theme-light .section-cards-view,
-.theme-light .sc-dash-sidebar {
+.theme-light .sc-dash-sidebar,
+.theme-light .sfsc-embed {
 	--sc-surface: rgba(var(--mono-rgb-0), var(--sfsc-surface-alpha-light, 0.62));
 	--sc-surface-hover: rgba(var(--mono-rgb-0), calc(var(--sfsc-surface-alpha-light, 0.62) + 0.2));
 	--sc-header: rgba(var(--mono-rgb-100), 0.045);
@@ -173,7 +175,8 @@ settings:
 }
 
 /* Style Settings: the "Flat cards" toggle turns the card shadows off. */
-body.sfsc-flat-cards .section-cards-view {
+body.sfsc-flat-cards .section-cards-view,
+body.sfsc-flat-cards .sfsc-embed {
 	--sc-shadow: none;
 	--sc-shadow-hover: none;
 }
@@ -2294,6 +2297,7 @@ body.is-mobile .section-cards-hier-col {
    highlight ring (the box-shadow above) stays as the today marker. */
 
 .section-card[data-sfsc-color="red"],
+.sfsc-embed[data-sfsc-color="red"],
 .section-cards-tray-tile[data-sfsc-color="red"],
 .sfsc-planner-head[data-sfsc-color="red"],
 .sfsc-rolo-tab[data-sfsc-color="red"],
@@ -2307,6 +2311,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="orange"],
+.sfsc-embed[data-sfsc-color="orange"],
 .section-cards-tray-tile[data-sfsc-color="orange"],
 .sfsc-planner-head[data-sfsc-color="orange"],
 .sfsc-rolo-tab[data-sfsc-color="orange"],
@@ -2320,6 +2325,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="yellow"],
+.sfsc-embed[data-sfsc-color="yellow"],
 .section-cards-tray-tile[data-sfsc-color="yellow"],
 .sfsc-planner-head[data-sfsc-color="yellow"],
 .sfsc-rolo-tab[data-sfsc-color="yellow"],
@@ -2333,6 +2339,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="green"],
+.sfsc-embed[data-sfsc-color="green"],
 .section-cards-tray-tile[data-sfsc-color="green"],
 .sfsc-planner-head[data-sfsc-color="green"],
 .sfsc-rolo-tab[data-sfsc-color="green"],
@@ -2346,6 +2353,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="cyan"],
+.sfsc-embed[data-sfsc-color="cyan"],
 .section-cards-tray-tile[data-sfsc-color="cyan"],
 .sfsc-planner-head[data-sfsc-color="cyan"],
 .sfsc-rolo-tab[data-sfsc-color="cyan"],
@@ -2359,6 +2367,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="blue"],
+.sfsc-embed[data-sfsc-color="blue"],
 .section-cards-tray-tile[data-sfsc-color="blue"],
 .sfsc-planner-head[data-sfsc-color="blue"],
 .sfsc-rolo-tab[data-sfsc-color="blue"],
@@ -2372,6 +2381,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="purple"],
+.sfsc-embed[data-sfsc-color="purple"],
 .section-cards-tray-tile[data-sfsc-color="purple"],
 .sfsc-planner-head[data-sfsc-color="purple"],
 .sfsc-rolo-tab[data-sfsc-color="purple"],
@@ -2385,6 +2395,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="pink"],
+.sfsc-embed[data-sfsc-color="pink"],
 .section-cards-tray-tile[data-sfsc-color="pink"],
 .sfsc-planner-head[data-sfsc-color="pink"],
 .sfsc-rolo-tab[data-sfsc-color="pink"],
@@ -2398,6 +2409,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 .section-card[data-sfsc-color="gray"],
+.sfsc-embed[data-sfsc-color="gray"],
 .section-cards-tray-tile[data-sfsc-color="gray"],
 .sfsc-planner-head[data-sfsc-color="gray"],
 .sfsc-rolo-tab[data-sfsc-color="gray"],
@@ -2414,6 +2426,7 @@ body.is-mobile .section-cards-hier-col {
    dark-biased against a light one — so colored title bars carry dark text in light
    mode, like the theme's own bars, unless the color itself is genuinely dark. */
 .section-card[data-sfsc-color],
+.sfsc-embed[data-sfsc-color],
 .section-cards-tray-tile[data-sfsc-color],
 .sfsc-planner-head[data-sfsc-color],
 .sfsc-rolo-tab[data-sfsc-color],
@@ -2423,6 +2436,7 @@ body.is-mobile .section-cards-hier-col {
 }
 
 body.theme-light .section-card[data-sfsc-color],
+body.theme-light .sfsc-embed[data-sfsc-color],
 body.theme-light .section-cards-tray-tile[data-sfsc-color],
 body.theme-light .sfsc-planner-head[data-sfsc-color],
 body.theme-light .sfsc-rolo-tab[data-sfsc-color],
@@ -7279,4 +7293,201 @@ body.is-phone .section-cards-label {
 	padding: 12px 4px;
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
+}
+
+/* ---------- section embeds ----------
+   A ```section-card block in an ordinary note: one section of another note, drawn as
+   a card or as plain text. It borrows the cards' surface variables (declared for
+   .sfsc-embed beside .section-cards-view above) but none of their layout rules. */
+
+.sfsc-embed {
+	position: relative;
+	cursor: pointer;
+}
+
+.sfsc-embed.is-card {
+	display: flex;
+	flex-direction: column;
+	margin: 0.4em 0;
+	background-color: var(--sc-surface);
+	border: 1px solid var(--sc-line);
+	border-radius: var(--radius-m, 8px);
+	box-shadow: var(--sc-shadow);
+	overflow: hidden;
+	transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+@media (hover: hover) {
+	.sfsc-embed.is-card:hover {
+		border-color: var(--interactive-accent);
+		box-shadow: var(--sc-shadow-hover);
+	}
+}
+
+.sfsc-embed-header {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--sc-line);
+	background: var(--sc-header);
+}
+
+.sfsc-embed-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: 600;
+	font-size: var(--font-ui-medium);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The note the section lives in, small, at the title bar's far end. */
+.sfsc-embed-source {
+	flex: 0 1 auto;
+	max-width: 45%;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sfsc-embed.is-card > .sfsc-embed-body {
+	padding: 2px 14px;
+}
+
+/* As text the section reads as part of the note; only the pointer says otherwise. */
+.sfsc-embed.is-text {
+	border-radius: var(--radius-s, 4px);
+	transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+/* The tint spreads past the text as a shadow, so the text itself never shifts. */
+@media (hover: hover) {
+	.sfsc-embed.is-text:hover {
+		background-color: var(--background-modifier-hover);
+		box-shadow: 0 0 0 6px var(--background-modifier-hover);
+	}
+}
+
+/* Live preview draws its own "edit this block" button over the top right corner. */
+.cm-preview-code-block .sfsc-embed-header {
+	padding-right: 34px;
+}
+
+.sfsc-embed-heading > :is(h1, h2, h3, h4, h5, h6) {
+	margin-top: 0.4em;
+	margin-bottom: 0.2em;
+}
+
+.sfsc-embed-empty {
+	padding: 6px 0;
+	color: var(--text-faint);
+	font-style: italic;
+}
+
+/* A colored card's embed wears the color the way the card does. */
+.sfsc-embed.is-card[data-sfsc-color] {
+	border-color: rgba(var(--sfsc-c), 0.55);
+}
+
+.sfsc-embed[data-sfsc-color] > .sfsc-embed-header {
+	background: rgb(var(--sfsc-c));
+	border-bottom-color: rgb(var(--sfsc-c));
+}
+
+.sfsc-embed[data-sfsc-color] > .sfsc-embed-header > .sfsc-embed-title,
+.sfsc-embed[data-sfsc-color] > .sfsc-embed-header > .sfsc-embed-source {
+	color: var(--sfsc-fg);
+}
+
+.sfsc-embed[data-sfsc-color] > .sfsc-embed-header > .sfsc-embed-source {
+	opacity: 0.75;
+}
+
+/* Editing in place. */
+.sfsc-embed.is-editing {
+	cursor: default;
+}
+
+.sfsc-embed.is-card.is-editing {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 1px var(--interactive-accent), var(--sc-shadow);
+}
+
+.sfsc-embed.is-text.is-editing,
+.sfsc-embed.is-text.is-editing:hover {
+	background-color: transparent;
+	box-shadow: 0 0 0 6px var(--background-primary), 0 0 0 7px var(--interactive-accent);
+}
+
+.sfsc-embed.is-editing > .sfsc-embed-body {
+	padding-top: 6px;
+	padding-bottom: 8px;
+}
+
+.sfsc-embed-editor {
+	cursor: text;
+}
+
+.sfsc-embed-editor .section-card-editor {
+	width: 100%;
+}
+
+/* In a note the editor keeps the note's own text size (a card's editor shrinks to
+   the card's), so opening a section to edit doesn't resize its text. */
+.sfsc-embed-editor .section-card-editor-embed {
+	--font-text-size: inherit;
+	--list-indent: inherit;
+	font-size: inherit;
+	line-height: inherit;
+}
+
+/* Themes that paint the editor pane would paint a box inside the embed too. */
+.sfsc-embed-editor .section-card-editor-embed .markdown-source-view.mod-cm6 {
+	background-color: transparent;
+}
+
+.sfsc-embed-footer {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.sfsc-embed-hint {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+/* A block that can't show its section says why, with a way to fix it. */
+.sfsc-embed.is-problem {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 0.4em 0;
+	padding: 8px 12px;
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: default;
+}
+
+.sfsc-embed-problem {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* The second line of a row in the heading-level and section pickers. */
+.sfsc-embed-pick-note {
+	display: block;
+	color: var(--text-muted);
 }

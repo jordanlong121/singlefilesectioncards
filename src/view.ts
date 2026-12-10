@@ -224,14 +224,12 @@ import { snapshotCanvasLayout, canvasLayoutEquals,
 	findFreeSpot,
 } from "./canvas";
 import {
-	computeTabEdit,
-	EditorSnapshot,
-	EditorHistory,
 	captureCaret,
 	restoreCaret,
 	splitLinktext,
 	wheelDeltaToPixels,
 	canScrollVertically,
+	buildPlainEditor,
 } from "./editing";
 import {
 	backgroundLightLayer,
@@ -3195,6 +3193,7 @@ export class SectionCardsView extends ItemView {
 					new Notice(`Updated ${links} ${links === 1 ? "link" : "links"} to this card${where}.`);
 				}
 				await this.plugin.renameCardKey(file.path, section.headingRaw, newHeading);
+				await this.plugin.embedsFollowHeading(file, this.headingLevel, section.title, title, section.headingLine);
 				const placed = this.customPlacements[section.headingRaw];
 				if (placed) {
 					this.customPlacements[newHeading] = placed;
@@ -10932,6 +10931,7 @@ export class SectionCardsView extends ItemView {
 						new Notice(`Updated ${links} ${links === 1 ? "link" : "links"} to this heading${where}.`);
 					}
 					await this.plugin.renameCardKey(file.path, headingRaw, newHeading);
+					await this.plugin.embedsFollowHeading(file, node.level, node.title, title, node.headingLine);
 					const placed = this.customPlacements[headingRaw];
 					if (placed) {
 						this.customPlacements[newHeading] = placed;
@@ -12718,7 +12718,7 @@ export class SectionCardsView extends ItemView {
 		}
 
 		if (!embedded) {
-			const textarea = this.buildPlainEditor(bodyEl, initial, finish, cancel, insertTask, editorApi);
+			const textarea = buildPlainEditor(bodyEl, initial, finish, cancel, insertTask, editorApi);
 			readValue = () => textarea.value;
 			refocus = () => textarea.focus();
 		}
@@ -12794,89 +12794,6 @@ export class SectionCardsView extends ItemView {
 			textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
 		}
 		this.layoutMasonry();
-	}
-
-	/** The dependable editor: a plain textarea with its own history and Tab handling. */
-	private buildPlainEditor(
-		bodyEl: HTMLElement,
-		initial: string,
-		finish: (save: boolean) => Promise<void>,
-		cancel: () => void,
-		onTask?: () => void,
-		api?: { insertLine?: (line: string) => void },
-	): HTMLTextAreaElement {
-		const textarea = bodyEl.createEl("textarea", { cls: "section-card-editor" });
-		textarea.value = initial;
-		textarea.rows = Math.min(Math.max(initial.split("\n").length + 1, 4), 30);
-
-		// The editor owns its undo history so programmatic edits (Tab) stay undoable
-		// without deprecated document APIs, at the cost of superseding native undo.
-		const snapshot = (): EditorSnapshot => ({
-			value: textarea.value,
-			selStart: textarea.selectionStart,
-			selEnd: textarea.selectionEnd,
-		});
-		const restore = (snap: EditorSnapshot | null): void => {
-			if (!snap) return;
-			textarea.value = snap.value;
-			textarea.setSelectionRange(snap.selStart, snap.selEnd);
-		};
-		const history = new EditorHistory(snapshot());
-
-		textarea.addEventListener("keydown", (e) => {
-			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-				e.preventDefault();
-				void finish(true);
-			} else if (e.key === "Escape") {
-				e.preventDefault();
-				cancel();
-			} else if (e.key === "Tab") {
-				// Tab indents instead of leaving the field — nested tasks need it.
-				e.preventDefault();
-				const edit = computeTabEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, e.shiftKey);
-				if (!edit) return;
-				textarea.setRangeText(edit.insert, edit.start, edit.end, "end");
-				textarea.setSelectionRange(edit.selStart, edit.selEnd);
-				history.record(snapshot());
-			} else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
-				e.preventDefault();
-				restore(e.shiftKey ? history.redo() : history.undo());
-			} else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "y") {
-				e.preventDefault();
-				restore(history.redo());
-			} else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "t" && onTask) {
-				e.preventDefault();
-				onTask();
-			}
-		});
-		// A line dropped in at the cursor (Ctrl/⌘+T's task): onto a blank line, else below
-		// the current one. Recorded so it's undoable like typing.
-		if (api) {
-			api.insertLine = (text: string) => {
-				const v = textarea.value;
-				const pos = textarea.selectionEnd;
-				const lineStart = v.lastIndexOf("\n", pos - 1) + 1;
-				let lineEnd = v.indexOf("\n", pos);
-				if (lineEnd < 0) lineEnd = v.length;
-				if (v.slice(lineStart, lineEnd).trim() === "") textarea.setRangeText(text, lineStart, lineEnd, "end");
-				else textarea.setRangeText("\n" + text, lineEnd, lineEnd, "end");
-				history.record(snapshot());
-			};
-		}
-
-		// Menu- and gesture-driven undo (mobile, Edit menu) arrives as beforeinput.
-		textarea.addEventListener("beforeinput", (e) => {
-			if (e.inputType === "historyUndo") {
-				e.preventDefault();
-				restore(history.undo());
-			} else if (e.inputType === "historyRedo") {
-				e.preventDefault();
-				restore(history.redo());
-			}
-		});
-		textarea.addEventListener("input", () => history.record(snapshot()));
-		textarea.addEventListener("click", (e) => e.stopPropagation());
-		return textarea;
 	}
 
 	/** True when a card editor is open — used to avoid yanking the file out from under a typist. */

@@ -25,5 +25,6 @@ await import(path.join(tmp, "..", "links.cases.mjs"));
 await import(path.join(tmp, "..", "table.cases.mjs"));
 await import(path.join(tmp, "..", "review.cases.mjs"));
 await import(path.join(tmp, "..", "heatdash.cases.mjs"));
+await import(path.join(tmp, "..", "embed.cases.mjs"));
 const { report } = await import(path.join(tmp, "..", "harness.mjs"));
 await report();
