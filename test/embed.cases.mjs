@@ -15,11 +15,15 @@ import {
 	clampEmbedZoom,
 	EMBED_VIEWS,
 	hasEmbedBlock,
+	isEmbedSet,
+	selectEmbedSections,
+	textTags,
+	describeEmbedSet,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, tag: "", filter: "", style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
 	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid", zoom: 130 }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
@@ -145,4 +149,45 @@ t("embed: a note counts as holding an embed only for a real block", () => {
 	assert.ok(!hasEmbedBlock("Talks about section-card blocks, has none."));
 	assert.ok(!hasEmbedBlock("````md\n```section-card\nfile: A\nheading: B\n```\n````"));
 	assert.ok(!hasEmbedBlock("```js\nconst x = 'section-card';\n```"));
+});
+
+const setSpec = (over = {}) => spec({ title: "", ...over });
+
+t("embed: a block with a level and no heading is a set, and reads back the same", () => {
+	const parsed = parseEmbedSpec("file: A/Road.md\nlevel: 2\ntag: #Risk\nfilter: dead slow\nview: grid");
+	assert.ok(isEmbedSet(parsed));
+	assert.deepStrictEqual(parsed, setSpec({ tag: "Risk", filter: "dead slow", view: "grid" }));
+	for (const s of [setSpec(), setSpec({ tag: "work/urgent" }), setSpec({ filter: "a: b #c" }), setSpec({ tag: "x", filter: "y", view: "tight" })]) {
+		assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(s)), s);
+	}
+	assert.ok(!isEmbedSet(spec()));
+	assert.ok(!isEmbedSet(spec({ title: "", level: 0 })));
+});
+
+t("embed: tags are read from text, not from headings, code, or bare numbers", () => {
+	const tags = textTags("## Heading #one\ntext #Two/deep, (#three) and #4 and a#b\n```\n#code\n```\n- [ ] task #four_4");
+	assert.deepStrictEqual([...tags].sort(), ["four_4", "one", "three", "two/deep"]);
+});
+
+const tagged = ["# Top", "## A", "about probes #risk", "## B", "calm #risk/low", "## C", "a Probe, no tag", "## D", "#other"];
+
+t("embed: a set is the sections at its level, narrowed by tag and by text", () => {
+	const titles = (over) => selectEmbedSections(tagged, setSpec(over)).map((s) => s.title);
+	assert.deepStrictEqual(titles({}), ["A", "B", "C", "D"]);
+	assert.deepStrictEqual(titles({ tag: "risk" }), ["A", "B"]); // a nested tag counts
+	assert.deepStrictEqual(titles({ tag: "#RISK/low" }), ["B"]);
+	assert.deepStrictEqual(titles({ filter: "PROBE" }), ["A", "C"]);
+	assert.deepStrictEqual(titles({ tag: "risk", filter: "probe" }), ["A"]);
+	assert.deepStrictEqual(titles({ tag: "nope" }), []);
+	assert.deepStrictEqual(selectEmbedSections(tagged, setSpec({ level: 1 })).map((s) => s.title), ["Top"]);
+});
+
+t("embed: a set says what it shows", () => {
+	assert.strictEqual(describeEmbedSet(setSpec()), "All H2 sections");
+	assert.strictEqual(describeEmbedSet(setSpec({ tag: "risk", filter: "probe" })), "H2 sections tagged #risk containing “probe”");
+});
+
+t("embed: a set is left alone by a heading rename and follows a file rename", () => {
+	assert.strictEqual(followHeadingRename(setSpec(), 2, "A", "B"), null);
+	assert.deepStrictEqual(followFileRename(setSpec({ tag: "risk" }), "A/Road.md", "Z.md"), setSpec({ file: "Z.md", tag: "risk" }));
 });

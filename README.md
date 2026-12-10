@@ -508,6 +508,28 @@ scrolling sideways). The choice is saved in the block as `view: grid` and so on.
 and its H2 sections become the cards; the text above the first of them stays on top. Each
 small card is edited with a click and has its own short toolbar and color.
 
+### A set of sections
+
+After the note and heading level, the picker asks what to embed: **One section**, **Sections
+with a tag** (type the tag; the note's own tags are suggested with how many sections carry
+each), **Sections containing text** (the matches are listed as you type; the first row embeds
+them all, any other row embeds just that section), or **All sections** at that level. A set is
+a block with a `level:` and no `heading:`:
+
+````
+```section-card
+file: Projects.md
+level: 2
+tag: #risk
+filter: probe
+```
+````
+
+`tag:` and `filter:` are both optional and narrow each other; a nested tag (`#risk/low`)
+counts for its parent, and the text match ignores case and accents. The set is worked out each
+time the source note changes, so sections join and leave on their own. Each one is a card you
+click to edit, with its own toolbar; the layout button arranges them.
+
 A note that holds an embed is never reopened as cards automatically (the **Reopen
 remembered notes as cards** setting skips it), so its embeds show; **Open as cards** still
 works on request.

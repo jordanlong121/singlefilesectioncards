@@ -7566,6 +7566,45 @@ body.is-phone .section-cards-label {
 	font-size: 0.92em;
 }
 
+/* A set of sections shown "as written": one after another like the note's own text,
+   each still its own frame (it is edited on its own), without the card around it. */
+.sfsc-embed-subs.is-plain {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 2px;
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub {
+	background-color: transparent;
+	border-color: transparent;
+	border-radius: var(--radius-s, 4px);
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-header {
+	padding: 6px 0 0;
+	background: transparent;
+	border-bottom-color: transparent;
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-header > .sfsc-embed-sub-title {
+	font-size: calc(1.15em * var(--sfsc-embed-zoom, 1));
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-body {
+	padding: 0;
+	font-size: inherit;
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub.is-editing {
+	border-color: var(--interactive-accent);
+}
+
+/* What a set embeds, said above it when it has no title bar. */
+.sfsc-embed-set-caption {
+	padding: 2px 0;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
 /* An editor needs room: the sub-card being edited takes the full row. */
 .sfsc-embed-subs.is-grid > .sfsc-embed-sub.is-editing,
 .sfsc-embed-subs.is-aligned > .sfsc-embed-sub.is-editing,

@@ -20,7 +20,7 @@ import {
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
 import { CARD_COLORS, DECK_ICON, LAYOUT_ICONS, resolveViewSettings } from "./settings";
 import { fastIcon } from "./icons";
-import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt } from "./sections";
+import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt, searchFold } from "./sections";
 import { bodyForRender, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
 import { toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
 import { processNote } from "./history";
@@ -60,6 +60,11 @@ export interface EmbedSpec {
 	title: string;
 	/** Which of several same-titled headings at that level, 1-based. */
 	nth: number;
+	/** A block with no heading embeds a set: every section at `level`, narrowed to those
+	 * carrying this tag (no "#"; a nested tag counts for its parent) … */
+	tag: string;
+	/** … and to those whose heading or text contains this, case and accents aside. */
+	filter: string;
 	style: EmbedStyle;
 	view: EmbedView;
 	/** Text size, as a percentage of the note's own (100 = the same). */
@@ -93,7 +98,7 @@ const unquote = (value: string): string => {
 /** Read a block's `key: value` lines. Unknown keys are ignored; anything missing takes
  * its default, so a hand-written block needs only `file:` and `heading:`. */
 export function parseEmbedSpec(source: string): EmbedSpec {
-	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, style: "card", view: "text", zoom: 100, showTitle: true, chain: [] };
+	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, tag: "", filter: "", style: "card", view: "text", zoom: 100, showTitle: true, chain: [] };
 	let level = 0;
 	for (const line of source.split(/\r?\n/)) {
 		const m = /^\s*([A-Za-z_]+)\s*:\s*(.*?)\s*$/.exec(line);
@@ -119,6 +124,8 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 				spec.title = value.replace(/^#+\s*/, "").trim();
 			}
 		} else if (key === "level") level = Number(value.replace(/^h/i, "")) || 0;
+		else if (key === "tag" || key === "tags") spec.tag = value.replace(/^#+/, "").trim();
+		else if (key === "filter" || key === "contains") spec.filter = value;
 		else if (key === "nth") spec.nth = Math.max(1, Math.floor(Number(value)) || 1);
 		else if (key === "style") spec.style = /^(text|plain|inline)$/i.test(value) ? "text" : "card";
 		else if (key === "zoom") spec.zoom = clampEmbedZoom(Number(value.replace(/%$/, "")));
@@ -132,10 +139,62 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 	return spec;
 }
 
+/** Whether a block embeds a set of sections (a level, with an optional tag and text
+ * filter) rather than one named heading. */
+export function isEmbedSet(spec: EmbedSpec): boolean {
+	return !spec.title && spec.level >= 1 && spec.level <= 6;
+}
+
+const TAG_RE = /(?:^|[\s(>[])#([\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*)/gu;
+
+/** The tags written in some text (lower-cased, no "#"), skipping fenced code. */
+export function textTags(text: string): Set<string> {
+	const tags = new Set<string>();
+	let fence: string | null = null;
+	for (const line of text.split(/\r?\n/)) {
+		const step = stepFence(line, fence);
+		fence = step.open;
+		if (step.marker || fence) continue;
+		for (const m of line.matchAll(TAG_RE)) tags.add(m[1].replace(/\/+$/, "").toLowerCase());
+	}
+	return tags;
+}
+
+/** Whether a section carries a tag — itself, or nested under it (#work/urgent is #work). */
+export function sectionHasTag(section: Section, tag: string): boolean {
+	const want = tag.replace(/^#+/, "").toLowerCase();
+	if (!want) return true;
+	for (const have of textTags(section.raw)) if (have === want || have.startsWith(want + "/")) return true;
+	return false;
+}
+
+/** The sections a set block embeds, in note order. */
+export function selectEmbedSections(lines: string[], spec: EmbedSpec): Section[] {
+	const needle = searchFold(spec.filter.trim());
+	return parseSections(lines, spec.level).filter(
+		(s) => sectionHasTag(s, spec.tag) && (!needle || searchFold(s.raw).includes(needle)),
+	);
+}
+
+/** What a set block shows, in words: "H2 sections tagged #risk containing “probe”". */
+export function describeEmbedSet(spec: EmbedSpec): string {
+	const parts = [`${spec.tag || spec.filter ? "" : "All "}H${spec.level} sections`];
+	if (spec.tag) parts.push(`tagged #${spec.tag}`);
+	if (spec.filter) parts.push(`containing “${spec.filter}”`);
+	return parts.join(" ");
+}
+
 /** A spec as the block's inner lines — what the picker and the menu write. */
 export function formatEmbedSpec(spec: EmbedSpec): string {
-	const out = [`file: ${spec.file}`, `heading: ${spec.level ? "#".repeat(spec.level) + " " : ""}${spec.title}`];
-	if (spec.nth > 1) out.push(`nth: ${spec.nth}`);
+	const out = [`file: ${spec.file}`];
+	if (isEmbedSet(spec)) {
+		out.push(`level: ${spec.level}`);
+		if (spec.tag) out.push(`tag: #${spec.tag}`);
+		if (spec.filter) out.push(`filter: ${spec.filter}`);
+	} else {
+		out.push(`heading: ${spec.level ? "#".repeat(spec.level) + " " : ""}${spec.title}`);
+		if (spec.nth > 1) out.push(`nth: ${spec.nth}`);
+	}
 	out.push(`style: ${spec.style}`);
 	if (spec.view !== "text") out.push(`view: ${spec.view}`);
 	if (spec.zoom !== 100) out.push(`zoom: ${spec.zoom}`);
@@ -282,12 +341,15 @@ export function resolveEmbedFile(app: App, name: string, sourcePath: string): TF
 	return base ? app.metadataCache.getFirstLinkpathDest(base, sourcePath) : null;
 }
 
-/** A picked section: where it is and which of its namesakes it is. */
-export interface SectionPick {
+/** What the picker chose: one section (a title, and which of its namesakes), or a set
+ * of the sections at a level (no title; a tag and a text filter, either may be empty). */
+export interface EmbedTarget {
 	file: TFile;
 	level: number;
-	section: Section;
+	title: string;
 	nth: number;
+	tag: string;
+	filter: string;
 }
 
 class LevelSuggestModal extends SuggestModal<{ level: number; count: number }> {
@@ -383,9 +445,113 @@ function addPickerBack<T>(modal: SuggestModal<T>, label: string, onBack: () => v
 	});
 }
 
-/** The three-step picker: the note, then a heading level (skipped when the note has
- * only one), then the section. Each step can go back to the one before it. */
-export function pickSection(plugin: SectionCardsPlugin, onPick: (pick: SectionPick) => void): void {
+type PickMode = "one" | "tag" | "text" | "all";
+
+/** After the note and level: embed one section, or a set of them picked some way. */
+class ModeSuggestModal extends SuggestModal<{ mode: PickMode; label: string; note: string }> {
+	constructor(
+		app: App,
+		private readonly modes: { mode: PickMode; label: string; note: string }[],
+		private readonly onChoose: (mode: PickMode) => void,
+	) {
+		super(app);
+		this.setPlaceholder("What to embed…");
+	}
+
+	getSuggestions(query: string): { mode: PickMode; label: string; note: string }[] {
+		const q = query.trim().toLowerCase();
+		return q ? this.modes.filter((m) => m.label.toLowerCase().includes(q)) : this.modes;
+	}
+
+	renderSuggestion(item: { mode: PickMode; label: string; note: string }, el: HTMLElement): void {
+		el.createDiv({ text: item.label });
+		el.createEl("small", { cls: "sfsc-embed-pick-note", text: item.note });
+	}
+
+	onChooseSuggestion(item: { mode: PickMode; label: string; note: string }): void {
+		this.onChoose(item.mode);
+	}
+}
+
+/** Type a tag: the note's own tags are suggested, most used first. A tag nothing
+ * carries yet can still be chosen — the embed fills as sections gain it. */
+class TagSuggestModal extends SuggestModal<{ tag: string; count: number }> {
+	constructor(
+		app: App,
+		private readonly tags: { tag: string; count: number }[],
+		private readonly onChoose: (tag: string) => void,
+	) {
+		super(app);
+		this.setPlaceholder("Tag…");
+		this.emptyStateText = "Type a tag.";
+	}
+
+	getSuggestions(query: string): { tag: string; count: number }[] {
+		const q = query.trim().replace(/^#+/, "").toLowerCase();
+		if (!q) return this.tags;
+		const found = this.tags.filter((t) => t.tag.includes(q));
+		if (/^[\p{L}\p{N}_/-]+$/u.test(q) && !this.tags.some((t) => t.tag === q)) found.push({ tag: q, count: 0 });
+		return found;
+	}
+
+	renderSuggestion(item: { tag: string; count: number }, el: HTMLElement): void {
+		el.createDiv({ text: `#${item.tag}` });
+		const note = item.count ? `${item.count} ${item.count === 1 ? "section" : "sections"}` : "No section has it yet";
+		el.createEl("small", { cls: "sfsc-embed-pick-note", text: note });
+	}
+
+	onChooseSuggestion(item: { tag: string; count: number }): void {
+		this.onChoose(item.tag);
+	}
+}
+
+/** Type some text: the sections containing it are listed as you type. The first row
+ * embeds them all, as a set that follows the note; any other row embeds that one section. */
+class TextFilterModal extends SuggestModal<{ all: number } | Section> {
+	constructor(
+		app: App,
+		private readonly sections: Section[],
+		private readonly onChoose: (choice: { filter: string } | { section: Section }) => void,
+	) {
+		super(app);
+		this.setPlaceholder("Text the sections contain…");
+		this.emptyStateText = "Type the text to look for.";
+		this.limit = 200;
+	}
+
+	private needle(): string {
+		return this.inputEl.value.trim();
+	}
+
+	getSuggestions(query: string): ({ all: number } | Section)[] {
+		const needle = searchFold(query.trim());
+		if (!needle) return [];
+		const found = this.sections.filter((s) => searchFold(s.raw).includes(needle));
+		return [{ all: found.length }, ...found];
+	}
+
+	renderSuggestion(item: { all: number } | Section, el: HTMLElement): void {
+		if ("all" in item) {
+			const n = item.all;
+			el.createDiv({ text: `Embed every section containing “${this.needle()}”` });
+			el.createEl("small", { cls: "sfsc-embed-pick-note", text: n ? `${n} ${n === 1 ? "section" : "sections"} now` : "None yet" });
+			return;
+		}
+		el.createDiv({ text: item.title || "(untitled)" });
+		el.createEl("small", { cls: "sfsc-embed-pick-note", text: "Embed just this section" });
+	}
+
+	onChooseSuggestion(item: { all: number } | Section): void {
+		this.onChoose("all" in item ? { filter: this.needle() } : { section: item });
+	}
+}
+
+/**
+ * The picker: the note, then a heading level (skipped when the note has only one), then
+ * what to embed — one section, the sections with a tag, those containing some text, or
+ * all of them — and that choice's own step. Each step can go back to the one before it.
+ */
+export function pickSection(plugin: SectionCardsPlugin, onPick: (target: EmbedTarget) => void): void {
 	const app = plugin.app;
 
 	const chooseFile = (): void => {
@@ -406,38 +572,81 @@ export function pickSection(plugin: SectionCardsPlugin, onPick: (pick: SectionPi
 		}
 
 		const chooseLevel = (): void => {
-			const modal = new LevelSuggestModal(app, levels, chooseSection);
+			const modal = new LevelSuggestModal(app, levels, chooseMode);
 			modal.setPlaceholder(`Heading level in ${file.basename}…`);
 			addPickerBack(modal, "Back", chooseFile);
 			modal.open();
 		};
-		const chooseSection = (level: number): void => {
+
+		const chooseMode = (level: number): void => {
 			const sections = parseSections(lines, level);
-			const modal = new SectionSuggestModal(app, sections, (section) => {
+			const counts = new Map<string, number>();
+			for (const section of sections) for (const tag of textTags(section.raw)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+			const tags = [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+			const again = (): void => chooseMode(level);
+			const one = (section: Section): void => {
 				const nth = sections.filter((s) => s.title === section.title && s.headingLine < section.headingLine).length + 1;
-				onPick({ file, level, section, nth });
-			});
-			modal.setPlaceholder(`Section in ${file.basename}…`);
+				onPick({ file, level, title: section.title, nth, tag: "", filter: "" });
+			};
+			const set = (tag: string, filter: string): void => onPick({ file, level, title: "", nth: 1, tag, filter });
+			const n = sections.length;
+			const modal = new ModeSuggestModal(
+				app,
+				[
+					{ mode: "one", label: "One section", note: `Choose from the ${n} H${level} ${n === 1 ? "section" : "sections"}` },
+					{ mode: "tag", label: "Sections with a tag", note: tags.length ? `${tags.length} ${tags.length === 1 ? "tag" : "tags"} in use: ${tags.slice(0, 4).map((t) => "#" + t.tag).join(" ")}` : "None of them has a tag yet" },
+					{ mode: "text", label: "Sections containing text", note: "Type the text; the embed keeps up as the note changes" },
+					{ mode: "all", label: `All H${level} sections`, note: `${n} now, and any added later` },
+				],
+				(mode) => {
+					if (mode === "all") {
+						set("", "");
+						return;
+					}
+					const step = <T>(next: SuggestModal<T>, placeholder?: string): void => {
+						if (placeholder) next.setPlaceholder(placeholder);
+						addPickerBack(next, "Back", again);
+						next.open();
+					};
+					if (mode === "one") step(new SectionSuggestModal(app, sections, one), `Section in ${file.basename}…`);
+					else if (mode === "tag") step(new TagSuggestModal(app, tags, (tag) => set(tag, "")), `Tag on the H${level} sections of ${file.basename}…`);
+					else {
+						step(
+							new TextFilterModal(app, sections, (choice) => {
+								if ("section" in choice) one(choice.section);
+								else set("", choice.filter);
+							}),
+						);
+					}
+				},
+			);
+			modal.setPlaceholder(`What to embed from ${file.basename}…`);
 			// A note with one heading level skipped that step, so back is the note again.
 			addPickerBack(modal, "Back", levels.length > 1 ? chooseLevel : chooseFile);
 			modal.open();
 		};
-		if (levels.length === 1) chooseSection(levels[0].level);
+
+		if (levels.length === 1) chooseMode(levels[0].level);
 		else chooseLevel();
 	};
 
 	chooseFile();
 }
 
-/** A pick as a block spec, keeping the look (`from`) of the block it replaces. */
-export function specFromPick(pick: SectionPick, from?: EmbedSpec): EmbedSpec {
+/** A pick as a block spec, keeping the look (`from`) of the block it replaces. A set
+ * starts as a grid: its sections are cards whichever way it is drawn. */
+export function specFromPick(pick: EmbedTarget, from?: EmbedSpec): EmbedSpec {
+	const set = !pick.title;
+	const keepView = from && isEmbedSet(from) === set;
 	return {
 		file: pick.file.path,
 		level: pick.level,
-		title: pick.section.title,
+		title: pick.title,
 		nth: pick.nth,
+		tag: pick.tag,
+		filter: pick.filter,
 		style: from?.style ?? "card",
-		view: from?.view ?? "text",
+		view: keepView ? from.view : set ? "grid" : "text",
 		zoom: from?.zoom ?? 100,
 		showTitle: from?.showTitle ?? true,
 		chain: [],
@@ -552,8 +761,9 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (this.session) return;
 		const seq = ++this.renderSeq;
 		const spec = this.spec;
-		if (!spec.file || !spec.title) {
-			this.showProblem("A section embed needs a “file:” line and a “heading:” line.");
+		const set = isEmbedSet(spec);
+		if (!spec.file || (!spec.title && !set)) {
+			this.showProblem("A section embed needs a “file:” line and a “heading:” line (or a “level:” line, for a set).");
 			return;
 		}
 		const file = resolveEmbedFile(this.app, spec.file, this.ctx.sourcePath);
@@ -565,34 +775,48 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const text = await this.app.vault.cachedRead(file);
 		if (seq !== this.renderSeq || this.session) return;
 		const lines = text.split(/\r?\n/);
-		const found = findEmbedSection(lines, spec);
-		if (!found) {
-			this.showProblem(`“${spec.title}” isn't a heading in ${file.basename}.`);
-			return;
+
+		// One section (with, perhaps, its sub-sections drawn as cards) — or a set, which
+		// has no section of its own: just the matching ones, as cards.
+		let section: Section | null = null;
+		let level = spec.level;
+		let below: EmbedSubsections | null;
+		let subs: EmbedSubsections | null;
+		let key: string;
+		const label = set ? describeEmbedSet(spec) : spec.title;
+		if (set) {
+			key = embedKey(file.path, level, `*#${spec.tag}*${spec.filter}`, 0);
+			below = subs = { level, preamble: "", sections: selectEmbedSections(lines, spec) };
+		} else {
+			const found = findEmbedSection(lines, spec);
+			if (!found) {
+				this.showProblem(`“${spec.title}” isn't a heading in ${file.basename}.`);
+				return;
+			}
+			({ section, level } = found);
+			key = embedKey(file.path, level, spec.title, spec.nth);
+			below = embedSubsections(lines, section, level);
+			subs = spec.view !== "text" ? below : null;
 		}
-		const key = embedKey(file.path, found.level, spec.title, spec.nth);
 		if (spec.chain.includes(key)) {
-			this.showProblem(`“${spec.title}” is embedded inside itself.`);
+			this.showProblem(`“${label}” is embedded inside itself.`);
 			return;
 		}
 		if (spec.chain.length >= EMBED_MAX_DEPTH) {
 			this.showProblem("Embeds are nested too deeply to show this one.");
 			return;
 		}
-		const { section, level } = found;
-		const below = embedSubsections(lines, section, level);
-		const subs = spec.view !== "text" ? below : null;
 		const colors = this.plugin.getCardColors(file.path);
 		const colorOf = (headingRaw: string): string => {
 			const saved = colors[headingRaw];
 			return saved && CARD_COLORS.some(([name]) => name === saved) ? saved : "";
 		};
-		const shown = [file.path, section.raw, colorOf(section.headingRaw), ...(subs?.sections.map((s) => colorOf(s.headingRaw)) ?? [])].join("\u0000");
+		const drawn = [...(section ? [section] : []), ...(subs?.sections ?? [])];
+		const shown = [file.path, set ? "set" : "one", ...drawn.map((d) => (d === section || set ? d.raw : "") + "\u0001" + colorOf(d.headingRaw))].join("\u0000");
 		if (!force && shown === this.shownKey && this.root?.isConnected) {
 			// Same text, but the lines may have moved: the units keep their places.
-			this.units[0].section = section;
-			subs?.sections.forEach((s, i) => {
-				if (this.units[i + 1]) this.units[i + 1].section = s;
+			drawn.forEach((d, i) => {
+				if (this.units[i]) this.units[i].section = d;
 			});
 			return;
 		}
@@ -607,12 +831,12 @@ export class SectionEmbed extends MarkdownRenderChild {
 			await MarkdownRenderer.render(this.app, bodyForRender(markNestedEmbeds(markdown, chain)), into, file.path, scope);
 		};
 
-		const color = colorOf(section.headingRaw);
+		const color = section ? colorOf(section.headingRaw) : "";
 		if (card && color) root.setAttr("data-sfsc-color", color);
 		let toolbarHost: HTMLElement;
 		if (spec.showTitle && card) {
 			const header = root.createDiv({ cls: "sfsc-embed-header" });
-			header.createDiv({ cls: "sfsc-embed-title", text: section.title || "(untitled)" });
+			header.createDiv({ cls: "sfsc-embed-title", text: label || "(untitled)" });
 			header.createDiv({ cls: "sfsc-embed-source", text: file.basename });
 			toolbarHost = header.createDiv({ cls: "sfsc-embed-toolbar" });
 		} else {
@@ -620,18 +844,25 @@ export class SectionEmbed extends MarkdownRenderChild {
 			toolbarHost = root.createDiv({ cls: "sfsc-embed-toolbar is-floating" });
 			if (spec.showTitle) {
 				const heading = root.createDiv({ cls: "sfsc-embed-heading" });
-				await MarkdownRenderer.render(this.app, section.headingRaw, heading, file.path, scope);
+				if (section) await MarkdownRenderer.render(this.app, section.headingRaw, heading, file.path, scope);
+				else heading.createDiv({ cls: "sfsc-embed-set-caption", text: `${label} · ${file.basename}` });
 			}
 		}
 		const body = root.createDiv({ cls: "sfsc-embed-body" });
-		const main: EmbedUnit = { section, level, frame: root, body, sub: false };
-		const units = [main];
-		const ownText = subs ? subs.preamble : section.body;
-		if (ownText.trim()) await draw(ownText, body);
-		else if (!subs) body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
+		const main: EmbedUnit | null = section ? { section, level, frame: root, body, sub: false } : null;
+		const units: EmbedUnit[] = main ? [main] : [];
+		if (section) {
+			const ownText = subs ? subs.preamble : section.body;
+			if (ownText.trim()) await draw(ownText, body);
+			else if (!subs) body.createDiv({ cls: "sfsc-embed-empty", text: "Nothing in this section yet." });
+		} else if (!subs?.sections.length) {
+			body.createDiv({ cls: "sfsc-embed-empty", text: `No ${describeEmbedSet(spec).replace(/^All /, "")} in ${file.basename} yet.` });
+		}
 
 		if (subs) {
-			const holder = root.createDiv({ cls: `sfsc-embed-subs is-${spec.view}` });
+			// A set "as written" still has a frame per section (each is edited on its own),
+			// just without the card around it.
+			const holder = root.createDiv({ cls: `sfsc-embed-subs is-${spec.view === "text" ? "plain" : spec.view}` });
 			for (const sub of subs.sections) {
 				const frame = holder.createDiv({ cls: "sfsc-embed-sub" });
 				const subColor = colorOf(sub.headingRaw);
@@ -694,7 +925,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 	 * section gets the full set; a sub-card (edited with a click, like its parent) the
 	 * short one that fits its narrower title bar.
 	 */
-	private buildToolbar(host: HTMLElement, unit: EmbedUnit): void {
+	private buildToolbar(host: HTMLElement, unit: EmbedUnit | null): void {
 		const file = this.file;
 		if (!file) return;
 		const button = (icon: string | [string, string], label: string, run: (evt: MouseEvent, btn: HTMLElement) => void): void => {
@@ -708,7 +939,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 				run(evt, btn);
 			});
 		};
-		const ownsBlock = !unit.sub && !this.nested;
+		const ownsBlock = !unit?.sub && !this.nested;
 		if (ownsBlock) {
 			// Always the left-most button, wearing the current layout's icon as the cards
 			// view's picker does.
@@ -718,26 +949,29 @@ export class SectionEmbed extends MarkdownRenderChild {
 				this.openViewPicker(at.left, at.bottom, btn);
 			});
 		}
-		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
-		button("plus", "Quick add", () => this.quickAdd(unit));
-		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
+		if (unit) {
+			if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
+			button("plus", "Quick add", () => this.quickAdd(unit));
+			button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
+		}
 		if (ownsBlock) {
 			const zoom = this.spec.zoom;
 			if (zoom > EMBED_ZOOM_MIN) button("zoom-out", `Smaller text (now ${zoom}%)`, () => this.zoomBy(-EMBED_ZOOM_STEP));
 			if (zoom < EMBED_ZOOM_MAX) button("zoom-in", `Bigger text (now ${zoom}%)`, () => this.zoomBy(EMBED_ZOOM_STEP));
 		}
-		button("external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
-		if (!unit.sub) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit.section.headingRaw));
-		button("more-horizontal", "More", (evt) => this.openMenu(evt, unit));
+		if (unit) button("external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
+		if (!unit?.sub) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit?.section.headingRaw));
+		button("more-horizontal", "More", (evt) => (unit ? this.openMenu(evt, unit) : this.openSetMenu(evt)));
 	}
 
 	/** The unit a click landed in: a sub-card, else the embedded section. Null for a
 	 * click that belongs to an embed nested inside this one. */
-	private unitAt(evt: Event): { target: HTMLElement; unit: EmbedUnit } | null {
+	private unitAt(evt: Event): { target: HTMLElement; unit: EmbedUnit | null } | null {
 		const target = evt.target instanceof HTMLElement ? evt.target : null;
-		if (!target || !this.units.length || target.closest(".sfsc-embed") !== this.root) return null;
+		if (!target || !this.root || this.root.hasClass("is-problem") || target.closest(".sfsc-embed") !== this.root) return null;
 		const frame = target.closest(".sfsc-embed-sub");
-		return { target, unit: this.units.find((u) => u.sub && u.frame === frame) ?? this.units[0] };
+		// A set has no section of its own: between its cards there is nothing to edit.
+		return { target, unit: this.units.find((u) => u.sub && u.frame === frame) ?? this.units.find((u) => !u.sub) ?? null };
 	}
 
 	private wire(root: HTMLElement): void {
@@ -746,6 +980,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 			const hit = this.unitAt(evt);
 			if (!hit || this.session) return;
 			const { target, unit } = hit;
+			if (!unit) return;
 			const box = target.closest<HTMLInputElement>(TASK_BOX);
 			if (box && unit.body.contains(box)) {
 				// The box is this embed's to answer: Obsidian's own handler would look for
@@ -769,7 +1004,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 			if (hit.target.closest("a")) return; // links keep their own menu
 			evt.preventDefault();
 			evt.stopPropagation();
-			this.openMenu(evt, hit.unit);
+			if (hit.unit) this.openMenu(evt, hit.unit);
+			else this.openSetMenu(evt);
 		});
 	}
 
@@ -832,36 +1068,60 @@ export class SectionEmbed extends MarkdownRenderChild {
 		);
 		if (!unit.sub && !this.nested) {
 			menu.addSeparator();
-			const card = this.spec.style === "card";
-			menu.addItem((item) =>
-				item
-					.setTitle(card ? "Show as text" : "Show as a card")
-					.setIcon(card ? "align-left" : "square")
-					.onClick(() => void this.updateBlock({ ...this.spec, style: card ? "text" : "card" })),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(this.spec.showTitle ? "Hide the heading" : "Show the heading")
-					.setIcon("heading")
-					.onClick(() => void this.updateBlock({ ...this.spec, showTitle: !this.spec.showTitle })),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle("Sub-section layout…")
-					.setIcon("layout-grid")
-					.onClick(() => this.openViewPicker(evt.clientX, evt.clientY, null)),
-			);
-			if (this.spec.zoom !== 100) {
-				menu.addItem((item) =>
-					item
-						.setTitle(`Reset text size (now ${this.spec.zoom}%)`)
-						.setIcon("rotate-ccw")
-						.onClick(() => void this.updateBlock({ ...this.spec, zoom: 100 })),
-				);
-			}
+			this.addLookItems(menu, evt);
 			this.addBlockItems(menu);
 		}
 		menu.showAtMouseEvent(evt);
+	}
+
+	/** A set's menu: there is no one section to act on, only the block. */
+	private openSetMenu(evt: MouseEvent): void {
+		const file = this.file;
+		if (!file) return;
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle("Open the note as cards")
+				.setIcon(DECK_ICON)
+				.onClick(() => void this.plugin.openCardsView(file.path)),
+		);
+		if (!this.nested) {
+			menu.addSeparator();
+			this.addLookItems(menu, evt);
+			this.addBlockItems(menu);
+		}
+		menu.showAtMouseEvent(evt);
+	}
+
+	/** The items that change how the block is drawn. */
+	private addLookItems(menu: Menu, evt: MouseEvent): void {
+		const card = this.spec.style === "card";
+		menu.addItem((item) =>
+			item
+				.setTitle(card ? "Show as text" : "Show as a card")
+				.setIcon(card ? "align-left" : "square")
+				.onClick(() => void this.updateBlock({ ...this.spec, style: card ? "text" : "card" })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(this.spec.showTitle ? "Hide the heading" : "Show the heading")
+				.setIcon("heading")
+				.onClick(() => void this.updateBlock({ ...this.spec, showTitle: !this.spec.showTitle })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle("Sub-section layout…")
+				.setIcon("layout-grid")
+				.onClick(() => this.openViewPicker(evt.clientX, evt.clientY, null)),
+		);
+		if (this.spec.zoom !== 100) {
+			menu.addItem((item) =>
+				item
+					.setTitle(`Reset text size (now ${this.spec.zoom}%)`)
+					.setIcon("rotate-ccw")
+					.onClick(() => void this.updateBlock({ ...this.spec, zoom: 100 })),
+			);
+		}
 	}
 
 	/** One step bigger or smaller, written into the block so it is kept. */
@@ -891,7 +1151,11 @@ export class SectionEmbed extends MarkdownRenderChild {
 		pop.setCssProps({ "--sfsc-picker-cols": String(columns) });
 		pop.createDiv({
 			cls: "sfsc-embed-view-head",
-			text: this.subLevel ? `Show the H${this.subLevel} sections` : "This section has no sub-headings to lay out",
+			text: isEmbedSet(this.spec)
+				? "Lay out the sections"
+				: this.subLevel
+					? `Show the H${this.subLevel} sections`
+					: "This section has no sub-headings to lay out",
 		});
 		for (const option of EMBED_VIEWS) {
 			const tile = pop.createEl("button", { cls: "sfsc-picker-tile" });
@@ -983,7 +1247,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 
 	/** The items that act on the block itself, offered even when its section is missing. */
 	private addBlockItems(menu: Menu): void {
-		menu.addItem((item) => item.setTitle("Embed a different section…").setIcon("replace").onClick(() => this.chooseSection()));
+		menu.addItem((item) => item.setTitle("Embed something else…").setIcon("replace").onClick(() => this.chooseSection()));
 		menu.addItem((item) => item.setTitle("Remove this embed").setIcon("trash-2").onClick(() => void this.updateBlock(null)));
 	}
 
