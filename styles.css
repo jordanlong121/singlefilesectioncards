@@ -7342,20 +7342,25 @@ body.is-phone .section-cards-label {
 	}
 }
 
+/* In a narrow pane the title bar wraps: the title keeps the first row, the controls
+   drop to a second, so nothing is pushed out of the card. */
 .sfsc-embed-header {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 10px;
+	gap: 4px 10px;
 	padding: 5px 8px 5px 12px;
 	border-bottom: 1px solid var(--sc-line);
 	background: var(--sc-header);
 }
 
 .sfsc-embed-title {
-	flex: 1 1 auto;
+	flex: 1 1 10ch;
 	min-width: 0;
 	font-weight: 600;
-	font-size: calc(var(--font-ui-medium) * var(--sfsc-embed-zoom, 1));
+	/* Relative to the embed's text (the note's size times the zoom), so a title never
+	   ends up smaller than the text under it when the note's font is enlarged. */
+	font-size: 0.94em;
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7404,6 +7409,10 @@ body.is-phone .section-cards-label {
 .sfsc-embed-toolbar {
 	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	max-width: 100%;
+	margin-left: auto;
 	align-items: center;
 	gap: 2px;
 	opacity: 0;
@@ -7420,6 +7429,28 @@ body.is-phone .section-cards-label {
 @media (hover: none) {
 	.sfsc-embed-toolbar {
 		opacity: 1;
+	}
+}
+
+/* A sub-card's toolbar only shows on hover, so it lies over the end of the header
+   instead of holding room there — a narrow card keeps its whole title otherwise. */
+@media (hover: hover) {
+	.sfsc-embed-sub-header > .sfsc-embed-toolbar {
+		position: absolute;
+		top: 50%;
+		right: 4px;
+		transform: translateY(-50%);
+		flex-wrap: nowrap;
+		/* Opaque (the header's tint laid over the card's surface), so a long title
+		   doesn't show through the buttons lying over its end. */
+		background: linear-gradient(var(--sc-header), var(--sc-header)), var(--sc-surface, var(--background-primary));
+		border-radius: var(--radius-s, 4px);
+		pointer-events: none;
+	}
+
+	.sfsc-embed-sub:hover > .sfsc-embed-sub-header > .sfsc-embed-toolbar,
+	.sfsc-embed-sub-header > .sfsc-embed-toolbar:focus-within {
+		pointer-events: auto;
 	}
 }
 
@@ -7487,7 +7518,7 @@ body.is-phone .section-cards-label {
    tall as its text. Grid Aligned: the same columns, every card in a row one height. */
 .sfsc-embed-subs.is-grid,
 .sfsc-embed-subs.is-aligned {
-	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
 }
 
 .sfsc-embed-subs.is-grid {
@@ -7496,7 +7527,7 @@ body.is-phone .section-cards-label {
 
 /* Tight: denser, narrower columns with smaller text. */
 .sfsc-embed-subs.is-tight {
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
 	gap: 6px;
 	align-items: start;
 }
@@ -7520,7 +7551,7 @@ body.is-phone .section-cards-label {
 }
 
 .sfsc-embed-subs.is-vertical > .sfsc-embed-sub {
-	flex: 0 0 260px;
+	flex: 0 0 min(260px, 85%);
 }
 
 .sfsc-embed-sub {
@@ -7541,8 +7572,10 @@ body.is-phone .section-cards-label {
 }
 
 .sfsc-embed-sub-header {
+	position: relative;
 	display: flex;
 	align-items: center;
+	min-height: 30px;
 	gap: 6px;
 	padding: 4px 6px 4px 10px;
 	border-bottom: 1px solid var(--sc-line);
@@ -7553,7 +7586,7 @@ body.is-phone .section-cards-label {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-weight: 600;
-	font-size: calc(var(--font-ui-small) * var(--sfsc-embed-zoom, 1));
+	font-size: 0.82em;
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7561,6 +7594,7 @@ body.is-phone .section-cards-label {
 }
 
 .sfsc-embed-sub-body {
+	overflow-wrap: anywhere;
 	min-height: 1.6em;
 	padding: 0 10px;
 	font-size: 0.92em;
@@ -7585,8 +7619,9 @@ body.is-phone .section-cards-label {
 	border-bottom-color: transparent;
 }
 
+/* 1.15em of the embed's own text size, which already carries the zoom. */
 .sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-header > .sfsc-embed-sub-title {
-	font-size: calc(1.15em * var(--sfsc-embed-zoom, 1));
+	font-size: 1.15em;
 }
 
 .sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-body {
