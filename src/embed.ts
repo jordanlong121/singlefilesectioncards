@@ -18,7 +18,7 @@ import {
 	prepareFuzzySearch,
 } from "obsidian";
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
-import { CARD_COLORS, DECK_ICON, resolveViewSettings } from "./settings";
+import { CARD_COLORS, DECK_ICON, LAYOUT_ICONS, resolveViewSettings } from "./settings";
 import { fastIcon } from "./icons";
 import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt } from "./sections";
 import { bodyForRender, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
@@ -36,15 +36,18 @@ export const EMBED_LANG = "section-card";
 export type EmbedStyle = "card" | "text";
 
 /** How the section's own sub-sections are laid out: as written (plain text, headings and
- * all), or each as a small card in a grid, a sideways row, or a stack. */
-export type EmbedView = "text" | "grid" | "horizontal" | "vertical";
+ * all), or each as a small card in one of the cards view's layouts — same names, same
+ * meanings, same icons. */
+export type EmbedView = "text" | "grid" | "aligned" | "tight" | "horizontal" | "vertical";
 
-/** The views, in menu order, with their names. */
-export const EMBED_VIEWS: [EmbedView, string][] = [
-	["text", "As written"],
-	["grid", "Grid"],
-	["horizontal", "Horizontal"],
-	["vertical", "Vertical"],
+/** The views in picker order: name, what it does, and its icon (with an older fallback). */
+export const EMBED_VIEWS: { view: EmbedView; label: string; hint: string; icon: [string, string] }[] = [
+	{ view: "text", label: "As written", hint: "The section's text as it is in the note, sub-headings and all", icon: ["text", "align-left"] },
+	{ view: "grid", label: "Grid", hint: "Sub-sections as cards in columns, each as tall as its text", icon: LAYOUT_ICONS.grid },
+	{ view: "aligned", label: "Grid Aligned", hint: "Uniform grid: every card in a row is the same height", icon: LAYOUT_ICONS.aligned },
+	{ view: "tight", label: "Tight", hint: "Denser, narrower columns with smaller text", icon: LAYOUT_ICONS.tight },
+	{ view: "horizontal", label: "Horizontal", hint: "One card per row, full width", icon: LAYOUT_ICONS.horizontal },
+	{ view: "vertical", label: "Vertical", hint: "Cards side by side, scrolling sideways", icon: LAYOUT_ICONS.vertical },
 ];
 
 /** What one embed block says. */
@@ -120,8 +123,8 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 		else if (key === "style") spec.style = /^(text|plain|inline)$/i.test(value) ? "text" : "card";
 		else if (key === "zoom") spec.zoom = clampEmbedZoom(Number(value.replace(/%$/, "")));
 		else if (key === "view") {
-			const v = value.toLowerCase();
-			spec.view = v === "grid" ? "grid" : /^(horizontal|row)$/.test(v) ? "horizontal" : /^(vertical|column|stack)$/.test(v) ? "vertical" : "text";
+			const v = value.toLowerCase().replace(/[\s_-]+/g, "");
+			spec.view = EMBED_VIEWS.find((o) => o.view === v || o.label.toLowerCase().replace(/\s+/g, "") === v)?.view ?? "text";
 		}
 		else if (key === "title") spec.showTitle = !/^(hide|hidden|no|off|false)$/i.test(value);
 	}
@@ -454,6 +457,12 @@ export function insertSectionEmbed(plugin: SectionCardsPlugin, editor: Editor): 
 	});
 }
 
+/** Draw a Lucide icon, or its older name where this Obsidian doesn't have it yet. */
+function iconOr(el: HTMLElement, [icon, fallback]: [string, string]): void {
+	fastIcon(el, icon);
+	if (!el.querySelector("svg")) fastIcon(el, fallback);
+}
+
 /** An open in-place editor. */
 interface EditSession {
 	/** The embed is going away (its note closed or re-rendered): keep the typing. */
@@ -492,6 +501,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 	private renderSeq = 0;
 	private shownKey = "";
 	private session: EditSession | null = null;
+	/** Closes the open view picker, if there is one. */
+	private closeViewPicker: (() => void) | null = null;
 
 	constructor(
 		private readonly plugin: SectionCardsPlugin,
@@ -511,6 +522,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 
 	onunload(): void {
 		this.plugin.embeds.delete(this);
+		this.closeViewPicker?.();
 		this.session?.leave();
 	}
 
@@ -680,21 +692,27 @@ export class SectionEmbed extends MarkdownRenderChild {
 	private buildToolbar(host: HTMLElement, unit: EmbedUnit): void {
 		const file = this.file;
 		if (!file) return;
-		const button = (icon: string, label: string, run: (evt: MouseEvent) => void): void => {
+		const button = (icon: string | [string, string], label: string, run: (evt: MouseEvent, btn: HTMLElement) => void): void => {
 			const btn = host.createEl("button", { cls: "sfsc-embed-tool clickable-icon" });
-			fastIcon(btn, icon);
+			if (typeof icon === "string") fastIcon(btn, icon);
+			else iconOr(btn, icon);
 			btn.setAttr("aria-label", label);
 			btn.addEventListener("click", (evt) => {
 				evt.preventDefault();
 				evt.stopPropagation();
-				run(evt);
+				run(evt, btn);
 			});
 		};
 		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
 		button("plus", "Quick add", () => this.quickAdd(unit));
 		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
 		if (!unit.sub && !this.nested) {
-			button("layout-grid", "How the sub-sections appear", (evt) => this.openViewMenu(evt));
+			// The button wears the current layout's icon, as the cards view's picker does.
+			const current = EMBED_VIEWS.find((o) => o.view === this.spec.view) ?? EMBED_VIEWS[0];
+			button(current.icon, `Sub-section layout: ${current.label}`, (_evt, btn) => {
+				const at = btn.getBoundingClientRect();
+				this.openViewPicker(at.left, at.bottom, btn);
+			});
 			const zoom = this.spec.zoom;
 			if (zoom > EMBED_ZOOM_MIN) button("zoom-out", `Smaller text (now ${zoom}%)`, () => this.zoomBy(-EMBED_ZOOM_STEP));
 			if (zoom < EMBED_ZOOM_MAX) button("zoom-in", `Bigger text (now ${zoom}%)`, () => this.zoomBy(EMBED_ZOOM_STEP));
@@ -818,7 +836,12 @@ export class SectionEmbed extends MarkdownRenderChild {
 					.setIcon("heading")
 					.onClick(() => void this.updateBlock({ ...this.spec, showTitle: !this.spec.showTitle })),
 			);
-			menu.addItem((item) => item.setTitle("Sub-sections view…").setIcon("layout-grid").onClick(() => this.openViewMenu(evt)));
+			menu.addItem((item) =>
+				item
+					.setTitle("Sub-section layout…")
+					.setIcon("layout-grid")
+					.onClick(() => this.openViewPicker(evt.clientX, evt.clientY, null)),
+			);
 			if (this.spec.zoom !== 100) {
 				menu.addItem((item) =>
 					item
@@ -838,25 +861,82 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (zoom !== this.spec.zoom) void this.updateBlock({ ...this.spec, zoom });
 	}
 
-	/** How the section's sub-sections appear: as written, or as cards in a layout. */
-	private openViewMenu(evt: MouseEvent): void {
-		const menu = new Menu();
-		if (!this.subLevel) {
-			menu.addItem((item) => item.setTitle("This section has no sub-headings to lay out").setDisabled(true));
-		} else {
-			menu.addItem((item) => item.setTitle(`Show the H${this.subLevel} sections`).setDisabled(true));
-			for (const [view, name] of EMBED_VIEWS) {
-				menu.addItem((item) =>
-					item
-						.setTitle(name)
-						.setChecked(this.spec.view === view)
-						.onClick(() => {
-							if (view !== this.spec.view) void this.updateBlock({ ...this.spec, view });
-						}),
-				);
-			}
+	/**
+	 * The layout picker: the cards view's own — a grid of tiles, an icon and a name each,
+	 * the current one ringed — dropped under the toolbar button (or at the pointer, from
+	 * the menu). Escape, a click elsewhere, or a scroll closes it.
+	 */
+	private openViewPicker(x: number, y: number, anchor: HTMLElement | null): void {
+		if (this.closeViewPicker) {
+			const wasHere = !!anchor && anchor.hasClass("is-open");
+			this.closeViewPicker();
+			if (wasHere) return; // the button toggles its own picker
 		}
-		menu.showAtMouseEvent(evt);
+		const root = this.root;
+		if (!root) return;
+		const doc = root.doc;
+		const win = root.win;
+		const pop = doc.body.createDiv({ cls: "sfsc-picker-pop sfsc-embed-view-pop" });
+		pop.setAttr("role", "menu");
+		const columns = 3;
+		pop.setCssProps({ "--sfsc-picker-cols": String(columns) });
+		pop.createDiv({
+			cls: "sfsc-embed-view-head",
+			text: this.subLevel ? `Show the H${this.subLevel} sections` : "This section has no sub-headings to lay out",
+		});
+		for (const option of EMBED_VIEWS) {
+			const tile = pop.createEl("button", { cls: "sfsc-picker-tile" });
+			const active = option.view === this.spec.view;
+			tile.setAttr("role", "menuitemradio");
+			tile.setAttr("aria-checked", String(active));
+			tile.setAttr("title", option.hint);
+			tile.toggleClass("is-active", active);
+			iconOr(tile.createSpan({ cls: "sfsc-picker-tile-icon" }), option.icon);
+			tile.createSpan({ cls: "sfsc-picker-tile-label", text: option.label });
+			if (!this.subLevel && option.view !== "text") tile.toggleAttribute("disabled", true);
+			tile.addEventListener("click", (evt) => {
+				evt.preventDefault();
+				evt.stopPropagation();
+				close();
+				if (!active) void this.updateBlock({ ...this.spec, view: option.view });
+			});
+		}
+		// Under the button, kept inside the window; above it when there's no room below.
+		const width = columns * 84 + (columns - 1) * 6 + 18;
+		const height = pop.offsetHeight;
+		const left = Math.max(8, Math.min(x, win.innerWidth - width - 8));
+		const top = y + 4 + height > win.innerHeight - 8 ? Math.max(8, y - height - (anchor?.offsetHeight ?? 0) - 4) : y + 4;
+		pop.setCssStyles({ left: `${left}px`, top: `${top}px` });
+		anchor?.addClass("is-open");
+
+		const onDown = (evt: PointerEvent): void => {
+			const target = evt.target as Node | null;
+			if (pop.contains(target) || anchor?.contains(target)) return;
+			close();
+		};
+		const onKey = (evt: KeyboardEvent): void => {
+			if (evt.key !== "Escape") return;
+			evt.preventDefault();
+			evt.stopPropagation();
+			close();
+			anchor?.focus();
+		};
+		const onScroll = (evt: Event): void => {
+			if (!pop.contains(evt.target as Node | null)) close();
+		};
+		const close = (): void => {
+			doc.removeEventListener("pointerdown", onDown, true);
+			doc.removeEventListener("keydown", onKey, true);
+			doc.removeEventListener("scroll", onScroll, true);
+			pop.remove();
+			anchor?.removeClass("is-open");
+			if (this.closeViewPicker === close) this.closeViewPicker = null;
+		};
+		doc.addEventListener("pointerdown", onDown, true);
+		doc.addEventListener("keydown", onKey, true);
+		doc.addEventListener("scroll", onScroll, true);
+		this.closeViewPicker = close;
+		(pop.querySelector<HTMLElement>(".sfsc-picker-tile.is-active") ?? pop.querySelector<HTMLElement>(".sfsc-picker-tile"))?.focus();
 	}
 
 	/** The card colors — the same ones, kept in the same place, as the note's cards. */

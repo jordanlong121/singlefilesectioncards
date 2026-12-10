@@ -13,6 +13,7 @@ import {
 	embedSubsections,
 	parseSections,
 	clampEmbedZoom,
+	EMBED_VIEWS,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
@@ -98,11 +99,16 @@ t("embed: nested blocks are told what they sit inside, and say so when read", ()
 	assert.strictEqual(markNestedEmbeds("no blocks", ["x"]), "no blocks");
 });
 
-t("embed: the view is read leniently and defaults to the text as written", () => {
-	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: Vertical").view, "vertical");
-	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: row").view, "horizontal");
-	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nview: nonsense").view, "text");
+t("embed: the view takes the cards view's layout names, and defaults to the text as written", () => {
+	const view = (v) => parseEmbedSpec(`file: A\nheading: B\nview: ${v}`).view;
+	assert.strictEqual(view("Vertical"), "vertical");
+	assert.strictEqual(view("grid aligned"), "aligned");
+	assert.strictEqual(view("aligned"), "aligned");
+	assert.strictEqual(view("Tight"), "tight");
+	assert.strictEqual(view("as written"), "text");
+	assert.strictEqual(view("nonsense"), "text");
 	assert.ok(!formatEmbedSpec(spec()).includes("view:"));
+	for (const { view: v } of EMBED_VIEWS) assert.strictEqual(parseEmbedSpec(formatEmbedSpec(spec({ view: v }))).view, v);
 });
 
 const tree = ["# One", "intro", "", "### early", "e", "", "## A", "a", "### A1", "a1", "", "## B", "```", "## not a heading", "```", "", "# Two", "## C", "c"];

@@ -500,12 +500,13 @@ the task in the other note.
   as a card, hide or show the heading, embed a different section, remove the embed (the
   section itself is never deleted).
 
-**Sub-section views.** A section that has headings under it can show them as small cards
-instead of running text: the toolbar's view button offers **As written**, **Grid**,
-**Horizontal** (a row that scrolls sideways) and **Vertical** (a stack), saved in the block
-as `view: grid` and so on. Embed an H1 and its H2 sections become the cards; the text above
-the first of them stays on top. Each small card is edited with a click and has its own
-short toolbar and color.
+**Sub-section layouts.** A section that has headings under it can show them as small cards
+instead of running text. The toolbar's layout button drops the same picture menu as the
+cards view's layout picker, with the same names and icons: **As written**, **Grid**, **Grid
+Aligned**, **Tight**, **Horizontal** (one card per row) and **Vertical** (side by side,
+scrolling sideways). The choice is saved in the block as `view: grid` and so on. Embed an H1
+and its H2 sections become the cards; the text above the first of them stays on top. Each
+small card is edited with a click and has its own short toolbar and color.
 
 Renaming or moving the note, or renaming the heading from this plugin, updates the blocks
 that point at it. A heading renamed by typing in the note isn't followed — the embed then

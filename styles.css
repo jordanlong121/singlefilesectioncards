@@ -7472,7 +7472,7 @@ body.is-phone .section-cards-label {
 	right: 34px;
 }
 
-/* Sub-sections drawn as cards (view: grid, horizontal, vertical). */
+/* Sub-sections drawn as cards (view: grid, aligned, tight, horizontal, vertical). */
 .sfsc-embed-subs {
 	display: grid;
 	gap: 10px;
@@ -7483,24 +7483,43 @@ body.is-phone .section-cards-label {
 	padding: 6px 12px 12px;
 }
 
-.sfsc-embed-subs.is-grid {
+/* The layouts carry the cards view's names and meanings. Grid: columns, each card as
+   tall as its text. Grid Aligned: the same columns, every card in a row one height. */
+.sfsc-embed-subs.is-grid,
+.sfsc-embed-subs.is-aligned {
 	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.sfsc-embed-subs.is-grid {
 	align-items: start;
 }
 
-.sfsc-embed-subs.is-vertical {
+/* Tight: denser, narrower columns with smaller text. */
+.sfsc-embed-subs.is-tight {
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 6px;
+	align-items: start;
+}
+
+.sfsc-embed-subs.is-tight .sfsc-embed-sub-body {
+	padding: 0 8px;
+	font-size: 0.82em;
+}
+
+/* Horizontal: one card per row, full width. */
+.sfsc-embed-subs.is-horizontal {
 	grid-template-columns: minmax(0, 1fr);
 }
 
-/* A sideways row that scrolls; each card keeps a readable width. */
-.sfsc-embed-subs.is-horizontal {
+/* Vertical: cards side by side in a row that scrolls sideways, each a readable width. */
+.sfsc-embed-subs.is-vertical {
 	display: flex;
-	align-items: flex-start;
+	align-items: stretch;
 	overflow-x: auto;
 	padding-bottom: 12px;
 }
 
-.sfsc-embed-subs.is-horizontal > .sfsc-embed-sub {
+.sfsc-embed-subs.is-vertical > .sfsc-embed-sub {
 	flex: 0 0 260px;
 }
 
@@ -7548,11 +7567,13 @@ body.is-phone .section-cards-label {
 }
 
 /* An editor needs room: the sub-card being edited takes the full row. */
-.sfsc-embed-subs.is-grid > .sfsc-embed-sub.is-editing {
+.sfsc-embed-subs.is-grid > .sfsc-embed-sub.is-editing,
+.sfsc-embed-subs.is-aligned > .sfsc-embed-sub.is-editing,
+.sfsc-embed-subs.is-tight > .sfsc-embed-sub.is-editing {
 	grid-column: 1 / -1;
 }
 
-.sfsc-embed-subs.is-horizontal > .sfsc-embed-sub.is-editing {
+.sfsc-embed-subs.is-vertical > .sfsc-embed-sub.is-editing {
 	flex-basis: min(520px, 100%);
 }
 
@@ -7693,4 +7714,29 @@ body.is-phone .section-cards-label {
 	padding: 2px 10px;
 	height: auto;
 	line-height: 1.6;
+}
+
+/* The sub-section layout picker: the cards view's tile popover, hung from the embed's
+   toolbar button. It lives on the body (an embed clips what leaves it), so it is placed
+   against the window. */
+.sfsc-picker-pop.sfsc-embed-view-pop {
+	position: fixed;
+	z-index: var(--layer-menu, 65);
+}
+
+.sfsc-embed-view-head {
+	grid-column: 1 / -1;
+	padding: 0 2px 2px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.sfsc-embed-toolbar .sfsc-embed-tool.is-open {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+/* The toolbar stays up while its picker is open, even if the pointer has left. */
+.sfsc-embed-toolbar:has(.is-open) {
+	opacity: 1;
 }
