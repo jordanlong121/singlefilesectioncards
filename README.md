@@ -475,7 +475,8 @@ with the button in its strip. Desktop only.
 
 One section of a note can be shown inside any other note. In the editor, run **Embed a
 section from another note** (command palette, or the editor's right-click menu) and pick the
-note, then a heading level, then the section. That writes a small block:
+note, then a heading level, then the section — each step has a **Back** button (or
+Backspace in an empty search box) to return to the one before. That writes a small block:
 
 ````
 ```section-card

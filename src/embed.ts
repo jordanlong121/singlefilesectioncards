@@ -285,31 +285,85 @@ class SectionSuggestModal extends SuggestModal<Section> {
 	}
 }
 
+/**
+ * A button at the left of a picker's footer that steps back: `label` is "Back" on the
+ * later steps and "Cancel" on the first, which has nothing before it. On the later
+ * steps Backspace in an empty search box does the same. The picker closes first, then
+ * `onBack` runs.
+ */
+function addPickerBack<T>(modal: SuggestModal<T>, label: string, onBack: () => void): void {
+	const footer = (): HTMLElement | null => modal.modalEl.querySelector<HTMLElement>(".prompt-instructions");
+	// The footer only exists once a picker has instructions to show.
+	if (!footer()) {
+		modal.setInstructions([
+			{ command: "↵", purpose: "choose" },
+			{ command: "esc", purpose: "close" },
+		]);
+	}
+	const back = (): void => {
+		modal.close();
+		onBack();
+	};
+	const btn = createEl("button", { cls: "sfsc-embed-pick-back", text: label });
+	btn.addEventListener("click", (evt) => {
+		evt.preventDefault();
+		back();
+	});
+	footer()?.prepend(btn);
+	modal.inputEl.addEventListener("keydown", (evt) => {
+		// Not on the first step (there it would only close the picker), and not for a
+		// held key that has just finished clearing the search.
+		if (label !== "Back" || evt.repeat) return;
+		if (evt.key !== "Backspace" || modal.inputEl.value !== "" || evt.isComposing) return;
+		evt.preventDefault();
+		back();
+	});
+}
+
 /** The three-step picker: the note, then a heading level (skipped when the note has
- * only one), then the section. */
+ * only one), then the section. Each step can go back to the one before it. */
 export function pickSection(plugin: SectionCardsPlugin, onPick: (pick: SectionPick) => void): void {
 	const app = plugin.app;
-	new FileSuggestModal(app, plugin, (path) => {
-		void (async () => {
-			const file = app.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile)) return;
-			const lines = (await app.vault.cachedRead(file)).split(/\r?\n/);
-			const levels = headingLevelsIn(lines).map((level) => ({ level, count: parseSections(lines, level).length }));
-			if (!levels.length) {
-				new Notice(`${file.basename} has no headings to embed.`);
-				return;
-			}
-			const chooseSection = (level: number): void => {
-				const sections = parseSections(lines, level);
-				new SectionSuggestModal(app, sections, (section) => {
-					const nth = sections.filter((s) => s.title === section.title && s.headingLine < section.headingLine).length + 1;
-					onPick({ file, level, section, nth });
-				}).open();
-			};
-			if (levels.length === 1) chooseSection(levels[0].level);
-			else new LevelSuggestModal(app, levels, chooseSection).open();
-		})();
-	}).open();
+
+	const chooseFile = (): void => {
+		const modal = new FileSuggestModal(app, plugin, (path) => void fileChosen(path));
+		addPickerBack(modal, "Cancel", () => {});
+		modal.open();
+	};
+
+	const fileChosen = async (path: string): Promise<void> => {
+		const file = app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return;
+		const lines = (await app.vault.cachedRead(file)).split(/\r?\n/);
+		const levels = headingLevelsIn(lines).map((level) => ({ level, count: parseSections(lines, level).length }));
+		if (!levels.length) {
+			new Notice(`${file.basename} has no headings to embed — pick another note.`);
+			chooseFile();
+			return;
+		}
+
+		const chooseLevel = (): void => {
+			const modal = new LevelSuggestModal(app, levels, chooseSection);
+			modal.setPlaceholder(`Heading level in ${file.basename}…`);
+			addPickerBack(modal, "Back", chooseFile);
+			modal.open();
+		};
+		const chooseSection = (level: number): void => {
+			const sections = parseSections(lines, level);
+			const modal = new SectionSuggestModal(app, sections, (section) => {
+				const nth = sections.filter((s) => s.title === section.title && s.headingLine < section.headingLine).length + 1;
+				onPick({ file, level, section, nth });
+			});
+			modal.setPlaceholder(`Section in ${file.basename}…`);
+			// A note with one heading level skipped that step, so back is the note again.
+			addPickerBack(modal, "Back", levels.length > 1 ? chooseLevel : chooseFile);
+			modal.open();
+		};
+		if (levels.length === 1) chooseSection(levels[0].level);
+		else chooseLevel();
+	};
+
+	chooseFile();
 }
 
 /** A pick as a block spec, keeping the look (`from`) of the block it replaces. */

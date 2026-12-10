@@ -7491,3 +7491,12 @@ body.is-phone .section-cards-label {
 	display: block;
 	color: var(--text-muted);
 }
+
+/* The pickers' Back (or Cancel) button, at the left of the footer. */
+.prompt-instructions .sfsc-embed-pick-back {
+	margin-right: auto;
+	font-size: var(--font-ui-smaller);
+	padding: 2px 10px;
+	height: auto;
+	line-height: 1.6;
+}
