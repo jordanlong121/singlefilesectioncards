@@ -708,16 +708,20 @@ export class SectionEmbed extends MarkdownRenderChild {
 				run(evt, btn);
 			});
 		};
-		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
-		button("plus", "Quick add", () => this.quickAdd(unit));
-		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
-		if (!unit.sub && !this.nested) {
-			// The button wears the current layout's icon, as the cards view's picker does.
+		const ownsBlock = !unit.sub && !this.nested;
+		if (ownsBlock) {
+			// Always the left-most button, wearing the current layout's icon as the cards
+			// view's picker does.
 			const current = EMBED_VIEWS.find((o) => o.view === this.spec.view) ?? EMBED_VIEWS[0];
 			button(current.icon, `Sub-section layout: ${current.label}`, (_evt, btn) => {
 				const at = btn.getBoundingClientRect();
 				this.openViewPicker(at.left, at.bottom, btn);
 			});
+		}
+		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
+		button("plus", "Quick add", () => this.quickAdd(unit));
+		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
+		if (ownsBlock) {
 			const zoom = this.spec.zoom;
 			if (zoom > EMBED_ZOOM_MIN) button("zoom-out", `Smaller text (now ${zoom}%)`, () => this.zoomBy(-EMBED_ZOOM_STEP));
 			if (zoom < EMBED_ZOOM_MAX) button("zoom-in", `Bigger text (now ${zoom}%)`, () => this.zoomBy(EMBED_ZOOM_STEP));
