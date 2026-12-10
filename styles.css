@@ -7312,6 +7312,7 @@ body.is-phone .section-cards-label {
    .sfsc-embed beside .section-cards-view above) but none of their layout rules. */
 
 .sfsc-embed {
+	container: sfsc-embed / inline-size;
 	position: relative;
 	cursor: pointer;
 	/* The toolbar's zoom buttons: --sfsc-embed-zoom scales the embed's text against the
@@ -7429,6 +7430,36 @@ body.is-phone .section-cards-label {
 @media (hover: none) {
 	.sfsc-embed-toolbar {
 		opacity: 1;
+	}
+}
+
+/* In a narrow embed (a small pane, or a card of the cards view) the title bar has no
+   room for the buttons beside the title. Rather than wrap onto a row that stands empty
+   until the pointer arrives, the toolbar hangs just under the bar, over the first line
+   of text, while the embed is hovered. */
+@media (hover: hover) {
+	@container sfsc-embed (max-width: 540px) {
+		.sfsc-embed-header {
+			position: relative;
+		}
+
+		.sfsc-embed-header > .sfsc-embed-toolbar {
+			position: absolute;
+			top: calc(100% + 2px);
+			right: 4px;
+			z-index: 2;
+			flex-wrap: nowrap;
+			padding: 2px;
+			background-color: var(--background-primary);
+			border: 1px solid var(--background-modifier-border);
+			border-radius: var(--radius-s, 4px);
+			pointer-events: none;
+		}
+
+		.sfsc-embed:hover > .sfsc-embed-header > .sfsc-embed-toolbar,
+		.sfsc-embed-header > .sfsc-embed-toolbar:focus-within {
+			pointer-events: auto;
+		}
 	}
 }
 

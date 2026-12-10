@@ -96,7 +96,10 @@ export default class SectionCardsPlugin extends Plugin {
 
 		// A ```section-card block in any note shows a section of another note.
 		this.registerMarkdownCodeBlockProcessor(EMBED_LANG, (source, el, ctx) => {
-			ctx.addChild(new SectionEmbed(this, el, source, ctx));
+			const embed = new SectionEmbed(this, el, source, ctx);
+			ctx.addChild(embed);
+			// The editor inside a card never starts the blocks it draws: start it here.
+			window.setTimeout(() => embed.adopt(), 0);
 		});
 		this.addCommand({
 			id: "embed-section",
@@ -417,7 +420,7 @@ export default class SectionCardsPlugin extends Plugin {
 						};
 						if (!stillHere()) return;
 						// A note that embeds a section of another note is one to read as a
-						// note: as cards its embeds would be code blocks inside the cards.
+						// note: as cards its embeds are squeezed into the cards' columns.
 						if (hasEmbedBlock(await this.app.vault.cachedRead(file))) return;
 						if (!stillHere()) return; // the tab moved on while the note was read
 						if (!this.getStoredView(file.path)) return; // forgotten meanwhile

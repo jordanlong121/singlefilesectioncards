@@ -1371,6 +1371,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 	private renderSeq = 0;
 	private shownKey = "";
 	private session: EditSession | null = null;
+	private started = false;
+	private adopted = false;
 	/** What the filter box holds: only cards containing it are shown. Like the cards
 	 * view's filter it is a way of looking, not part of the note — never written down. */
 	private query = "";
@@ -1389,8 +1391,21 @@ export class SectionEmbed extends MarkdownRenderChild {
 	}
 
 	onload(): void {
+		this.started = true;
 		this.plugin.embeds.add(this);
 		void this.render();
+	}
+
+	/**
+	 * Start drawing when whoever rendered the block never will. A block is normally
+	 * started by the view that owns it; the editor inside a card of the cards view has
+	 * no such owner, and its blocks would stay blank. Nobody ends one started this way
+	 * either, so it ends itself once its place in the page is gone.
+	 */
+	adopt(): void {
+		if (this.started || !this.containerEl.isConnected) return;
+		this.adopted = true;
+		this.load();
 	}
 
 	onunload(): void {
@@ -1414,13 +1429,17 @@ export class SectionEmbed extends MarkdownRenderChild {
 	/** Redraw from the note as it now stands (a no-op while the text is being edited,
 	 * and when the section reads as it did). */
 	async refresh(): Promise<void> {
+		if (this.adopted && !this.containerEl.isConnected) {
+			this.unload();
+			return;
+		}
 		await this.render();
 	}
 
 	/** True for a block rendered inside another embed: its text isn't in the note being
 	 * read, so the items that rewrite the block are left out. */
 	private get nested(): boolean {
-		return this.spec.chain.length > 0;
+		return this.spec.chain.length > 0 || this.adopted;
 	}
 
 	private async render(force = false): Promise<void> {
@@ -2050,21 +2069,31 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const stale = (): void => {
 			new Notice("Couldn't find this embed's block in the note — it changed. Nothing was written.");
 		};
-		if (!info || !(host instanceof TFile)) {
+		if (!(host instanceof TFile)) {
 			stale();
 			return;
 		}
-		const { lineStart, lineEnd } = info;
-		const mine = (line: (n: number) => string | undefined): boolean => {
-			if (!EMBED_OPEN_RE.test(line(lineStart) ?? "") || !/^\s*(`{3,}|~{3,})\s*$/.test(line(lineEnd) ?? "")) return false;
-			const inner: string[] = [];
-			for (let n = lineStart + 1; n < lineEnd; n++) inner.push(line(n) ?? "");
-			return inner.join("\n").trim() === this.source.trim();
+		const written = this.source.trim();
+		// Where the block is among a note's lines. A note's own view says which lines it
+		// drew the block from, and they are checked against what was drawn. Anywhere else
+		// (a card of the cards view) nothing says, so the block is found by its text — and
+		// when the note holds that very text more than once, by which of those this one is
+		// on screen.
+		const locate = (lines: string[]): { lineStart: number; lineEnd: number } | null => {
+			const same = embedBlocks(lines).filter((block) => block.end < lines.length && lines.slice(block.start + 1, block.end).join("\n").trim() === written);
+			if (info) {
+				const at = same.find((block) => block.start === info.lineStart && block.end === info.lineEnd);
+				return at ? { lineStart: at.start, lineEnd: at.end } : null;
+			}
+			if (!same.length) return null;
+			const view = this.containerEl.closest(".view-content, .workspace-leaf-content");
+			const twins = Array.from(view?.querySelectorAll<HTMLElement>(".sfsc-embed") ?? [])
+				.map((root) => [...this.plugin.embeds].find((embed) => embed.root === root))
+				.filter((embed): embed is SectionEmbed => !!embed && !embed.nested && embed.ctx.sourcePath === host.path && embed.source.trim() === written);
+			const block = same[Math.min(Math.max(0, twins.indexOf(this)), same.length - 1)];
+			return { lineStart: block.start, lineEnd: block.end };
 		};
 		const inner = next ? formatEmbedSpec({ ...next, chain: [] }) : "";
-		// A removed block set off by a blank line above and below leaves just one of them.
-		const gapBothSides = (line: (n: number) => string | undefined): boolean =>
-			line(lineStart - 1)?.trim() === "" && line(lineEnd + 1)?.trim() === "";
 
 		let editor: Editor | null = null;
 		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
@@ -2076,21 +2105,27 @@ export class SectionEmbed extends MarkdownRenderChild {
 		}
 		if (editor) {
 			const ed = editor;
-			if (!mine((n) => (n < ed.lineCount() ? ed.getLine(n) : undefined))) {
+			const count = ed.lineCount();
+			const lines: string[] = [];
+			for (let n = 0; n < count; n++) lines.push(ed.getLine(n));
+			const found = locate(lines);
+			if (!found) {
 				stale();
 				return;
 			}
+			const { lineStart, lineEnd } = found;
 			if (next) {
 				ed.replaceRange(inner + "\n", { line: lineStart + 1, ch: 0 }, { line: lineEnd, ch: 0 });
 			} else {
-				const count = ed.lineCount();
-				const last = lineEnd + (gapBothSides((n) => (n >= 0 && n < count ? ed.getLine(n) : undefined)) ? 1 : 0);
+				// A removed block set off by a blank line above and below leaves just one of them.
+				const gap = lineStart > 0 && lines[lineStart - 1].trim() === "" && lines[lineEnd + 1]?.trim() === "";
+				const last = lineEnd + (gap ? 1 : 0);
 				if (last + 1 < count) {
 					ed.replaceRange("", { line: lineStart, ch: 0 }, { line: last + 1, ch: 0 });
 				} else {
 					// The block ends the note: take the line break before it instead.
-					const from = lineStart > 0 ? { line: lineStart - 1, ch: ed.getLine(lineStart - 1).length } : { line: 0, ch: 0 };
-					ed.replaceRange("", from, { line: last, ch: ed.getLine(last).length });
+					const from = lineStart > 0 ? { line: lineStart - 1, ch: lines[lineStart - 1].length } : { line: 0, ch: 0 };
+					ed.replaceRange("", from, { line: last, ch: lines[last].length });
 				}
 			}
 			return;
@@ -2100,12 +2135,17 @@ export class SectionEmbed extends MarkdownRenderChild {
 		await processNote(this.app, host, next ? "Change embed" : "Remove embed", (data) => {
 			const eol = data.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
 			const lines = data.split(/\r?\n/);
-			if (!mine((n) => lines[n])) {
+			const found = locate(lines);
+			if (!found) {
 				ok = false;
 				return data;
 			}
+			const { lineStart, lineEnd } = found;
 			if (next) lines.splice(lineStart + 1, lineEnd - lineStart - 1, ...inner.split("\n"));
-			else lines.splice(lineStart, lineEnd - lineStart + (gapBothSides((n) => lines[n]) ? 2 : 1));
+			else {
+				const gap = lineStart > 0 && lines[lineStart - 1].trim() === "" && lines[lineEnd + 1]?.trim() === "";
+				lines.splice(lineStart, lineEnd - lineStart + (gap ? 2 : 1));
+			}
 			return lines.join(eol);
 		});
 		if (!ok) stale();

@@ -36,7 +36,7 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 			},
 			{
 				name: "Reopen remembered notes as cards",
-				desc: "A note that embeds a section of another note always opens as a note, so its embeds show.",
+				desc: "A note that embeds a section of another note is left as a note, where its embeds have room. It still opens as cards when you ask.",
 				control: { type: "toggle", key: "autoOpenCards" },
 			},
 			{

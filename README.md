@@ -556,8 +556,10 @@ notes are read, and at most 100 sections are drawn. Hand-picking and "under a he
 single notes only.
 
 A note that holds an embed is never reopened as cards automatically (the **Reopen
-remembered notes as cards** setting skips it), so its embeds show; **Open as cards** still
-works on request.
+remembered notes as cards** setting skips it): embeds have more room in the note itself.
+**Open as cards** still works on request, and the embeds are drawn inside the cards — click to
+edit, tick tasks, filter, change the layout or zoom — with the toolbar hanging under the
+embed's title bar where a card is too narrow to hold it.
 
 Renaming or moving the note, or renaming the heading from this plugin, updates the blocks
 that point at it. A heading renamed by typing in the note isn't followed — the embed then
