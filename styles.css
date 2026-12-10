@@ -7314,6 +7314,13 @@ body.is-phone .section-cards-label {
 .sfsc-embed {
 	position: relative;
 	cursor: pointer;
+	/* The toolbar's zoom buttons: --sfsc-embed-zoom scales the embed's text against the
+	   note's own. An embed nested in a zoomed one starts again from that size. */
+	font-size: calc(1em * var(--sfsc-embed-zoom, 1));
+}
+
+.sfsc-embed .sfsc-embed {
+	--sfsc-embed-zoom: 1;
 }
 
 .sfsc-embed.is-card {
@@ -7348,7 +7355,7 @@ body.is-phone .section-cards-label {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-weight: 600;
-	font-size: var(--font-ui-medium);
+	font-size: calc(var(--font-ui-medium) * var(--sfsc-embed-zoom, 1));
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7527,7 +7534,7 @@ body.is-phone .section-cards-label {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-weight: 600;
-	font-size: var(--font-ui-small);
+	font-size: calc(var(--font-ui-small) * var(--sfsc-embed-zoom, 1));
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7626,7 +7633,8 @@ body.is-phone .section-cards-label {
 /* In a note the editor keeps the note's own text size (a card's editor shrinks to
    the card's), so opening a section to edit doesn't resize its text. */
 .sfsc-embed-editor .section-card-editor-embed {
-	--font-text-size: inherit;
+	/* 1em, not the note's pixel size: the editor follows the embed's zoom. */
+	--font-text-size: 1em;
 	--list-indent: inherit;
 	font-size: inherit;
 	line-height: inherit;

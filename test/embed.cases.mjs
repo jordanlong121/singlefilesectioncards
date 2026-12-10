@@ -12,14 +12,15 @@ import {
 	embedBlockText,
 	embedSubsections,
 	parseSections,
+	clampEmbedZoom,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, style: "card", view: "text", showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", level: 2, title: "Goals", nth: 1, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
-	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid" }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
+	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid", zoom: 130 }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
 		assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(s)), s);
 	}
 });
@@ -122,4 +123,12 @@ t("embed: a section with nothing headed under it has no sub-sections", () => {
 	assert.strictEqual(embedSubsections(tree, c, 2), null);
 	const a = parseSections(tree, 2).find((s) => s.title === "A");
 	assert.deepStrictEqual(embedSubsections(tree, a, 2).sections.map((s) => s.title), ["A1"]);
+});
+
+t("embed: zoom is a whole percent kept in range, and unwritten at 100", () => {
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nzoom: 125%").zoom, 125);
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nzoom: 9000").zoom, 250);
+	assert.strictEqual(parseEmbedSpec("file: A\nheading: B\nzoom: tiny").zoom, 100);
+	assert.strictEqual(clampEmbedZoom(10), 50);
+	assert.ok(!formatEmbedSpec(spec()).includes("zoom:"));
 });

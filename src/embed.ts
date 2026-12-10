@@ -59,11 +59,24 @@ export interface EmbedSpec {
 	nth: number;
 	style: EmbedStyle;
 	view: EmbedView;
+	/** Text size, as a percentage of the note's own (100 = the same). */
+	zoom: number;
 	/** Whether the heading itself is shown above the text. */
 	showTitle: boolean;
 	/** The embeds this one is rendered inside, outermost first — written only into the
 	 * copies of nested blocks handed to the renderer, never into a note. */
 	chain: string[];
+}
+
+/** The text-size range and the step the zoom buttons take, in percent. */
+export const EMBED_ZOOM_MIN = 50;
+export const EMBED_ZOOM_MAX = 250;
+export const EMBED_ZOOM_STEP = 10;
+
+/** A text size kept in range and on a whole percent (anything unreadable is 100). */
+export function clampEmbedZoom(zoom: number): number {
+	if (!Number.isFinite(zoom) || zoom <= 0) return 100;
+	return Math.min(EMBED_ZOOM_MAX, Math.max(EMBED_ZOOM_MIN, Math.round(zoom)));
 }
 
 /** How deep embeds may nest (an embed whose section holds an embed, and so on). */
@@ -77,7 +90,7 @@ const unquote = (value: string): string => {
 /** Read a block's `key: value` lines. Unknown keys are ignored; anything missing takes
  * its default, so a hand-written block needs only `file:` and `heading:`. */
 export function parseEmbedSpec(source: string): EmbedSpec {
-	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, style: "card", view: "text", showTitle: true, chain: [] };
+	const spec: EmbedSpec = { file: "", level: 0, title: "", nth: 1, style: "card", view: "text", zoom: 100, showTitle: true, chain: [] };
 	let level = 0;
 	for (const line of source.split(/\r?\n/)) {
 		const m = /^\s*([A-Za-z_]+)\s*:\s*(.*?)\s*$/.exec(line);
@@ -105,6 +118,7 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 		} else if (key === "level") level = Number(value.replace(/^h/i, "")) || 0;
 		else if (key === "nth") spec.nth = Math.max(1, Math.floor(Number(value)) || 1);
 		else if (key === "style") spec.style = /^(text|plain|inline)$/i.test(value) ? "text" : "card";
+		else if (key === "zoom") spec.zoom = clampEmbedZoom(Number(value.replace(/%$/, "")));
 		else if (key === "view") {
 			const v = value.toLowerCase();
 			spec.view = v === "grid" ? "grid" : /^(horizontal|row)$/.test(v) ? "horizontal" : /^(vertical|column|stack)$/.test(v) ? "vertical" : "text";
@@ -121,6 +135,7 @@ export function formatEmbedSpec(spec: EmbedSpec): string {
 	if (spec.nth > 1) out.push(`nth: ${spec.nth}`);
 	out.push(`style: ${spec.style}`);
 	if (spec.view !== "text") out.push(`view: ${spec.view}`);
+	if (spec.zoom !== 100) out.push(`zoom: ${spec.zoom}`);
 	if (!spec.showTitle) out.push("title: hide");
 	if (spec.chain.length) out.push(`_chain: ${JSON.stringify(spec.chain)}`);
 	return out.join("\n");
@@ -415,6 +430,7 @@ export function specFromPick(pick: SectionPick, from?: EmbedSpec): EmbedSpec {
 		nth: pick.nth,
 		style: from?.style ?? "card",
 		view: from?.view ?? "text",
+		zoom: from?.zoom ?? 100,
 		showTitle: from?.showTitle ?? true,
 		chain: [],
 	};
@@ -567,6 +583,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const card = spec.style === "card";
 		const chain = [...spec.chain, key];
 		const root = createDiv({ cls: `sfsc-embed is-${spec.style}` });
+		if (spec.zoom !== 100) root.setCssProps({ "--sfsc-embed-zoom": String(spec.zoom / 100) });
 		const scope = new Component();
 		this.addChild(scope);
 		const draw = async (markdown: string, into: HTMLElement): Promise<void> => {
@@ -676,7 +693,12 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
 		button("plus", "Quick add", () => this.quickAdd(unit));
 		button("palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
-		if (!unit.sub && !this.nested) button("layout-grid", "How the sub-sections appear", (evt) => this.openViewMenu(evt));
+		if (!unit.sub && !this.nested) {
+			button("layout-grid", "How the sub-sections appear", (evt) => this.openViewMenu(evt));
+			const zoom = this.spec.zoom;
+			if (zoom > EMBED_ZOOM_MIN) button("zoom-out", `Smaller text (now ${zoom}%)`, () => this.zoomBy(-EMBED_ZOOM_STEP));
+			if (zoom < EMBED_ZOOM_MAX) button("zoom-in", `Bigger text (now ${zoom}%)`, () => this.zoomBy(EMBED_ZOOM_STEP));
+		}
 		button("external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
 		if (!unit.sub) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit.section.headingRaw));
 		button("more-horizontal", "More", (evt) => this.openMenu(evt, unit));
@@ -797,9 +819,23 @@ export class SectionEmbed extends MarkdownRenderChild {
 					.onClick(() => void this.updateBlock({ ...this.spec, showTitle: !this.spec.showTitle })),
 			);
 			menu.addItem((item) => item.setTitle("Sub-sections view…").setIcon("layout-grid").onClick(() => this.openViewMenu(evt)));
+			if (this.spec.zoom !== 100) {
+				menu.addItem((item) =>
+					item
+						.setTitle(`Reset text size (now ${this.spec.zoom}%)`)
+						.setIcon("rotate-ccw")
+						.onClick(() => void this.updateBlock({ ...this.spec, zoom: 100 })),
+				);
+			}
 			this.addBlockItems(menu);
 		}
 		menu.showAtMouseEvent(evt);
+	}
+
+	/** One step bigger or smaller, written into the block so it is kept. */
+	private zoomBy(step: number): void {
+		const zoom = clampEmbedZoom(this.spec.zoom + step);
+		if (zoom !== this.spec.zoom) void this.updateBlock({ ...this.spec, zoom });
 	}
 
 	/** How the section's sub-sections appear: as written, or as cards in a layout. */

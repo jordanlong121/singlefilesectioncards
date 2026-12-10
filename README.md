@@ -493,7 +493,8 @@ the task in the other note.
 - **Click** the embed to edit its text in place; it is saved to the note it lives in
   (Ctrl/⌘+Enter saves, Esc cancels).
 - **Hover** for the toolbar, the embed's version of a card's action strip: edit, quick add,
-  color (the card's own color, shared with the cards view), sub-section view, open in the
+  color (the card's own color, shared with the cards view), sub-section view, smaller and
+  bigger text (kept in the block as `zoom: 120`), open in the
   note, open as cards, and **More**.
 - **Right-click** (or More) for the menu: rename the heading, copy the text, show as text or
   as a card, hide or show the heading, embed a different section, remove the embed (the
