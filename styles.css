@@ -7598,6 +7598,49 @@ body.is-phone .section-cards-label {
 	border-color: var(--interactive-accent);
 }
 
+/* The filter box: in the title bar, or on a slim row of its own when there is none. */
+.sfsc-embed-filter {
+	position: relative;
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+}
+
+.sfsc-embed-filter-row {
+	display: flex;
+	padding: 2px 0 6px;
+}
+
+.sfsc-embed-filter-input,
+.sfsc-embed-filter-input[type="text"] {
+	width: 14ch;
+	height: 24px;
+	padding: 0 24px 0 8px;
+	font-size: var(--font-ui-smaller);
+}
+
+/* The clear X sits inside the input's right edge and only shows with a query. */
+.sfsc-embed-filter-clear {
+	position: absolute;
+	right: 2px;
+	display: none;
+	padding: 2px 3px;
+	color: var(--text-muted);
+}
+
+.sfsc-embed-filter.has-query > .sfsc-embed-filter-clear {
+	display: flex;
+}
+
+.sfsc-embed-filter-clear svg {
+	width: 13px;
+	height: 13px;
+}
+
+.sfsc-embed-sub.is-filtered-out {
+	display: none;
+}
+
 /* In a set over a folder, each card says which note it is from. */
 .sfsc-embed-sub-source {
 	flex: 0 1 auto;

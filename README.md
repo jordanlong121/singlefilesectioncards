@@ -544,6 +544,11 @@ changes, so sections join and leave on their own. Each one is a card you click t
 its own toolbar; the layout button arranges them. Right-click a set → **Change what this set
 shows…** reopens its rules.
 
+**Filter box.** Whenever an embed shows cards (a set, or a section whose sub-sections are laid
+out as cards) it has a **Filter…** box, in the title bar or just above the cards. Typing shows
+only the cards containing the text, exactly as the cards view's filter does; the X or Escape
+clears it. It is a way of looking, not a rule: nothing is written to the block.
+
 **A whole folder.** On the picker's first step, **A whole folder…** gathers sections from every
 note in a folder and its sub-folders (`folder: Projects/Open` in place of `file:`; `/` is the
 whole vault). Each card names its note. The note holding the block is left out, at most 300

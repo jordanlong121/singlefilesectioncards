@@ -1354,7 +1354,7 @@ interface EmbedUnit {
 /** What Obsidian draws for a task line — the boxes whose order names the line. */
 const TASK_BOX = "input[type=checkbox]";
 /** Clicks on these keep their own meaning instead of opening the editor. */
-const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer, .sfsc-embed-toolbar";
+const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer, .sfsc-embed-toolbar, .sfsc-embed-filter";
 
 /** One rendered embed block. */
 export class SectionEmbed extends MarkdownRenderChild {
@@ -1371,6 +1371,9 @@ export class SectionEmbed extends MarkdownRenderChild {
 	private renderSeq = 0;
 	private shownKey = "";
 	private session: EditSession | null = null;
+	/** What the filter box holds: only cards containing it are shown. Like the cards
+	 * view's filter it is a way of looking, not part of the note — never written down. */
+	private query = "";
 	/** Closes the open view picker, if there is one. */
 	private closeViewPicker: (() => void) | null = null;
 
@@ -1520,10 +1523,12 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const color = section && file ? colorOf(file.path, section.headingRaw) : "";
 		if (card && color) root.setAttr("data-sfsc-color", color);
 		let toolbarHost: HTMLElement;
+		let filterHost: HTMLElement | null = null;
 		if (spec.showTitle && card) {
 			const header = root.createDiv({ cls: "sfsc-embed-header" });
 			header.createDiv({ cls: "sfsc-embed-title", text: label || "(untitled)" });
 			header.createDiv({ cls: "sfsc-embed-source", text: sourceName });
+			if (cards?.length) filterHost = header;
 			toolbarHost = header.createDiv({ cls: "sfsc-embed-toolbar" });
 		} else {
 			// No title bar to sit in: the toolbar floats over the top right corner.
@@ -1548,7 +1553,10 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (cards) {
 			// A set "as written" still has a frame per section (each is edited on its own),
 			// just without the card around it.
+			// With no title bar the filter box takes a slim row of its own above the cards.
+			if (cards.length && !filterHost) filterHost = root.createDiv({ cls: "sfsc-embed-filter-row" });
 			const holder = root.createDiv({ cls: `sfsc-embed-subs is-${spec.view === "text" ? "plain" : spec.view}` });
+			const frames: { frame: HTMLElement; text: string }[] = [];
 			for (const sub of cards) {
 				const frame = holder.createDiv({ cls: "sfsc-embed-sub" });
 				const subColor = colorOf(sub.file.path, sub.section.headingRaw);
@@ -1561,7 +1569,10 @@ export class SectionEmbed extends MarkdownRenderChild {
 				const unit: EmbedUnit = { file: sub.file, section: sub.section, level: subLevel, frame, body: subBody, sub: true };
 				this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
 				units.push(unit);
+				// Title and text, folded once — what the cards view's filter looks through.
+				frames.push({ frame, text: searchFold(sub.section.title + "\n" + sub.section.raw) });
 			}
+			if (filterHost) this.buildFilter(filterHost, toolbarHost, holder, frames);
 			if (more) root.createDiv({ cls: "sfsc-embed-empty", text: `…and ${more} more not shown. Narrow the set to see them.` });
 		}
 		if (seq !== this.renderSeq || this.session) {
@@ -1572,8 +1583,69 @@ export class SectionEmbed extends MarkdownRenderChild {
 		this.units = units;
 		this.subLevel = subLevel;
 		this.wire(root);
+		// A redraw while the filter box is in use (a source note changed) keeps the typing going.
+		const typing = this.root?.ownerDocument.activeElement;
+		const refocus = !!typing && typing.hasClass("sfsc-embed-filter-input") && !!this.root?.contains(typing);
 		this.swap(root, scope);
+		if (refocus) {
+			const input = root.querySelector<HTMLInputElement>(".sfsc-embed-filter-input");
+			input?.focus();
+			input?.setSelectionRange(input.value.length, input.value.length);
+		}
 		this.shownKey = shown;
+	}
+
+	/**
+	 * The filter box: typing shows only the cards containing the text (heading or body,
+	 * case and accents aside), as in the cards view; the X or Escape clears it.
+	 */
+	private buildFilter(host: HTMLElement, before: HTMLElement, holder: HTMLElement, frames: { frame: HTMLElement; text: string }[]): void {
+		const wrap = createDiv({ cls: "sfsc-embed-filter" });
+		if (before.parentElement === host) host.insertBefore(wrap, before);
+		else host.appendChild(wrap);
+		const input = wrap.createEl("input", {
+			cls: "sfsc-embed-filter-input",
+			attr: { type: "text", placeholder: "Filter…", "aria-label": "Show only cards containing this text", spellcheck: "false" },
+		});
+		input.value = this.query;
+		const clear = wrap.createEl("button", { cls: "sfsc-embed-filter-clear clickable-icon" });
+		fastIcon(clear, "x");
+		clear.setAttr("aria-label", "Clear the filter and show all cards (Esc)");
+		const none = createDiv({ cls: "sfsc-embed-empty sfsc-embed-filter-none" });
+		holder.after(none);
+		const apply = (): void => {
+			const q = searchFold(this.query.trim());
+			let shown = 0;
+			for (const { frame, text } of frames) {
+				const hidden = !!q && !text.includes(q) && !frame.hasClass("is-editing");
+				frame.toggleClass("is-filtered-out", hidden);
+				if (!hidden) shown++;
+			}
+			wrap.toggleClass("has-query", this.query.length > 0);
+			none.toggle(shown === 0);
+			if (shown === 0) none.setText(`No cards contain “${this.query.trim()}”.`);
+		};
+		const set = (q: string): void => {
+			this.query = q;
+			if (input.value !== q) input.value = q;
+			apply();
+		};
+		input.addEventListener("input", () => set(input.value));
+		input.addEventListener("keydown", (evt) => {
+			// Keys typed here are for the box, not for the note's editor around it.
+			evt.stopPropagation();
+			if (evt.key !== "Escape") return;
+			evt.preventDefault();
+			if (this.query) set("");
+			else input.blur();
+		});
+		clear.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			evt.stopPropagation();
+			set("");
+			input.focus();
+		});
+		apply();
 	}
 
 	/** Put a freshly built root in place of whatever the block was showing. */
