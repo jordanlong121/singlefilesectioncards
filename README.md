@@ -523,7 +523,7 @@ After the note and heading level, the picker asks what to embed. Besides **One s
 | Sections under a heading | Only those beneath one parent heading | `under: # Parent` |
 | The first or last few | By position | `limit: 5` / `limit: last 5` |
 | All sections | Everything at that level | *(no rule)* |
-| Combine rules… | A form with all of the above, plus exclusions and order, and a live count | any of these, plus `not_tag:`, `not_filter:`, `sort: reverse` / `title` / `tasks` / `newest` / `oldest` |
+| Combine rules… | A form with all of the above — matching all of them (AND) or any of them (OR) — plus exclusions and order, and a live count | any of these, plus `match: any`, `not_tag:`, `not_filter:`, `sort: reverse` / `title` / `tasks` / `newest` / `oldest` |
 
 A set is a block with a `level:` and no `heading:`:
 
@@ -538,7 +538,10 @@ limit: 5
 ```
 ````
 
-Rules narrow each other. A nested tag (`#risk/low`) counts for its parent; text matches ignore
+Rules narrow each other: a section must pass all of them (open tasks AND tagged `#waiting`).
+Add `match: any` — **Match → Any of the rules (OR)** on the form — and passing any one is
+enough (open tasks OR tagged `#waiting`). Several tags on one line (`tag: #waiting #blocked`)
+are a rule each. Exclusions (`not_tag:`, `not_filter:`) always apply, either way. A nested tag (`#risk/low`) counts for its parent; text matches ignore
 case and accents; weeks run Monday to Sunday. The set is worked out each time a source note
 changes, so sections join and leave on their own. Each one is a card you click to edit, with
 its own toolbar; the layout button arranges them. Right-click a set → **Change what this set

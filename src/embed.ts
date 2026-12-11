@@ -64,16 +64,21 @@ export interface EmbedSpec {
 	/** Which of several same-titled headings at that level, 1-based. */
 	nth: number;
 	/** A block with no heading embeds a set: every section at `level`, narrowed to those
-	 * carrying this tag (no "#"; a nested tag counts for its parent) … */
+	 * carrying this tag (no "#"; a nested tag counts for its parent; several are kept
+	 * with spaces between, each a rule of its own) … */
 	tag: string;
 	/** … and to those whose heading or text contains this, case and accents aside. */
 	filter: string;
 	/** A set over every note in a folder (and its sub-folders) instead of one `file`;
 	 * "/" is the whole vault. */
 	folder: string;
-	/** Leave out sections carrying this tag, or containing this text. */
+	/** Leave out sections carrying this tag (any of several), or containing this text.
+	 * Exclusions always apply, whichever way the other rules combine. */
 	notTag: string;
 	notFilter: string;
+	/** How the narrowing rules (tags, text, tasks, date, color, under) combine: a section
+	 * must pass all of them (AND, the default), or any one of them (OR). */
+	any: boolean;
 	/** Narrow by task state: with open tasks, with tasks due today or overdue, with
 	 * overdue tasks, with every task done, or with no tasks at all. */
 	tasks: EmbedTasks;
@@ -145,7 +150,17 @@ export type EmbedCriteria = Omit<EmbedSpec, "style" | "view" | "zoom" | "showTit
 
 /** Criteria that name nothing and narrow nothing. */
 export function blankCriteria(): EmbedCriteria {
-	return { file: "", folder: "", level: 0, title: "", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0 };
+	return { file: "", folder: "", level: 0, title: "", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0 };
+}
+
+/** The tags in a rule's value ("#a, #b" or "a b"), without "#", in the order written. */
+export function embedTagList(value: string): string[] {
+	const out: string[] = [];
+	for (const part of value.split(/[\s,]+/)) {
+		const tag = part.replace(/^#+/, "");
+		if (tag && !out.includes(tag)) out.push(tag);
+	}
+	return out;
 }
 
 /** A date range as it is stored: "Last 7 days" → "last-7"; "" for anything unreadable. */
@@ -249,9 +264,10 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 			}
 		} else if (key === "level") level = Number(value.replace(/^h/i, "")) || 0;
 		else if (key === "folder") spec.folder = value.trim() === "/" ? "/" : value.trim().replace(/^\/+|\/+$/g, "");
-		else if (key === "tag" || key === "tags") spec.tag = value.replace(/^#+/, "").trim();
+		else if (key === "tag" || key === "tags") spec.tag = embedTagList(value).join(" ");
+		else if (key === "match" || key === "combine") spec.any = /^(any|or|either)$/i.test(value.trim());
 		else if (key === "filter" || key === "contains") spec.filter = value;
-		else if (key === "nottag" || key === "not_tag") spec.notTag = value.replace(/^#+/, "").trim();
+		else if (key === "nottag" || key === "not_tag") spec.notTag = embedTagList(value).join(" ");
 		else if (key === "notfilter" || key === "not_filter" || key === "without") spec.notFilter = value;
 		else if (key === "tasks") spec.tasks = EMBED_TASKS.find((o) => o.value === value.toLowerCase())?.value ?? "";
 		else if (key === "date") spec.date = normalizeEmbedDate(value);
@@ -353,33 +369,42 @@ export function filterEmbedSections(lines: string[], spec: EmbedCriteria, opts: 
 	const underHead = HEADING_RE.exec(spec.under.trim());
 	const underTitle = underHead ? underHead[2].trim() : spec.under.trim();
 	const ancestors = underTitle ? ancestorsByLine(lines, spec.level) : null;
-	return all.filter((s) => {
-		if (!sectionHasTag(s, spec.tag)) return false;
-		if (spec.notTag && sectionHasTag(s, spec.notTag)) return false;
-		if (needle && !searchFold(s.raw).includes(needle)) return false;
-		if (notNeedle && searchFold(s.raw).includes(notNeedle)) return false;
-		if (spec.tasks) {
+	const tags = embedTagList(spec.tag);
+	const notTags = embedTagList(spec.notTag);
+	// The narrowing rules, one test each; a section passes all of them, or any of them.
+	const rules: ((s: Section) => boolean)[] = tags.map((tag) => (s: Section) => sectionHasTag(s, tag));
+	if (needle) rules.push((s) => searchFold(s.raw).includes(needle));
+	if (spec.tasks) {
+		rules.push((s) => {
 			const t = sectionTaskStats(s.body, today);
-			if (spec.tasks === "open" && !t.open) return false;
-			if (spec.tasks === "due" && !(t.dueToday + t.overdue)) return false;
-			if (spec.tasks === "overdue" && !t.overdue) return false;
-			if (spec.tasks === "done" && !(t.done && !t.open)) return false;
-			if (spec.tasks === "none" && t.open + t.done) return false;
-		}
-		if (spec.date) {
+			if (spec.tasks === "open") return t.open > 0;
+			if (spec.tasks === "due") return t.dueToday + t.overdue > 0;
+			if (spec.tasks === "overdue") return t.overdue > 0;
+			if (spec.tasks === "done") return t.done > 0 && !t.open;
+			return t.open + t.done === 0;
+		});
+	}
+	if (spec.date) {
+		rules.push((s) => {
 			const iso = headingDate(s.title);
 			if (!iso) return false;
-			if (range && ((range[0] && iso < range[0]) || (range[1] && iso > range[1]))) return false;
-		}
-		if (spec.color) {
+			return !(range && ((range[0] && iso < range[0]) || (range[1] && iso > range[1])));
+		});
+	}
+	if (spec.color) {
+		rules.push((s) => {
 			const color = opts.colors?.[s.headingRaw] ?? "";
-			if (spec.color === "any" ? !color : color !== spec.color) return false;
-		}
-		if (ancestors) {
-			const chain = ancestors.get(s.headingLine) ?? [];
-			if (!chain.some((x) => x.title === underTitle && (!underHead || x.level === underHead[1].length))) return false;
-		}
-		return true;
+			return spec.color === "any" ? !!color : color === spec.color;
+		});
+	}
+	if (ancestors) {
+		rules.push((s) => (ancestors.get(s.headingLine) ?? []).some((x) => x.title === underTitle && (!underHead || x.level === underHead[1].length)));
+	}
+	return all.filter((s) => {
+		if (notTags.some((tag) => sectionHasTag(s, tag))) return false;
+		if (notNeedle && searchFold(s.raw).includes(notNeedle)) return false;
+		if (!rules.length) return true;
+		return spec.any ? rules.some((rule) => rule(s)) : rules.every((rule) => rule(s));
 	});
 }
 
@@ -414,23 +439,40 @@ export function selectEmbedSections(lines: string[], spec: EmbedCriteria, opts: 
 	return arrangeEmbedSections(filterEmbedSections(lines, spec, opts).map((section) => ({ section })), spec, opts.today).map((x) => x.section);
 }
 
+/** How many narrowing rules a set has — each tag counts, exclusions do not. */
+export function embedRuleCount(spec: EmbedCriteria): number {
+	return embedTagList(spec.tag).length + [spec.filter.trim(), spec.tasks, spec.date, spec.color, spec.under.trim()].filter(Boolean).length;
+}
+
 /** What a set block shows, in words: "H2 sections tagged #risk containing “probe”". */
 export function describeEmbedSet(spec: EmbedCriteria): string {
 	const n = spec.picks.length;
 	if (n) return `${n} picked H${spec.level} ${n === 1 ? "section" : "sections"}`;
-	const parts: string[] = [];
-	if (spec.tag) parts.push(`tagged #${spec.tag}`);
-	if (spec.notTag) parts.push(`not tagged #${spec.notTag}`);
-	if (spec.filter) parts.push(`containing “${spec.filter}”`);
-	if (spec.notFilter) parts.push(`without “${spec.notFilter}”`);
-	if (spec.tasks) parts.push(EMBED_TASKS.find((o) => o.value === spec.tasks)?.words ?? "");
+	const hash = (value: string, joiner: string): string => embedTagList(value).map((tag) => `#${tag}`).join(joiner);
+	// "Any" only says something when there is more than one rule to choose between.
+	const or = spec.any && embedRuleCount(spec) > 1;
+	const tagged = spec.tag ? `tagged ${hash(spec.tag, or ? " or " : " and ")}` : "";
+	const notTagged = spec.notTag ? `not tagged ${hash(spec.notTag, " or ")}` : "";
+	const containing = spec.filter ? `containing “${spec.filter}”` : "";
+	const without = spec.notFilter ? `without “${spec.notFilter}”` : "";
+	const rest: string[] = [];
+	if (spec.tasks) rest.push(EMBED_TASKS.find((o) => o.value === spec.tasks)?.words ?? "");
 	if (spec.date) {
 		const fixed = EMBED_DATES.find((o) => o.value === spec.date)?.words;
 		const m = /^(last|next)-(\d+)$/.exec(spec.date);
-		parts.push(fixed ?? (m ? `${m[1] === "last" ? "from the last" : "in the next"} ${m[2]} days` : ""));
+		rest.push(fixed ?? (m ? `${m[1] === "last" ? "from the last" : "in the next"} ${m[2]} days` : ""));
 	}
-	if (spec.color) parts.push(spec.color === "any" ? "with a color" : `colored ${spec.color}`);
-	if (spec.under) parts.push(`under “${spec.under.replace(/^#+\s+/, "")}”`);
+	if (spec.color) rest.push(spec.color === "any" ? "with a color" : `colored ${spec.color}`);
+	if (spec.under) rest.push(`under “${spec.under.replace(/^#+\s+/, "")}”`);
+	let parts: string[];
+	if (or) {
+		// Any of them is spelled out with "or"; the exclusions, which hold either way, follow.
+		const nots = [notTagged, without].filter(Boolean).join(" and ");
+		const wants = [tagged, containing, ...rest].filter(Boolean).join(" or ");
+		parts = nots ? [`${wants},`, nots] : [wants];
+	} else {
+		parts = [tagged, notTagged, containing, without, ...rest].filter(Boolean);
+	}
 	const narrowed = parts.length > 0;
 	const sort = EMBED_SORTS.find((o) => o.value === spec.sort)?.words;
 	if (sort) parts.push(`(${sort})`);
@@ -446,8 +488,9 @@ export function formatEmbedSpec(spec: EmbedSpec): string {
 		if (spec.picks.length) {
 			for (const pick of spec.picks) out.push(`pick: ${pick.title}${pick.nth > 1 ? ` ^${pick.nth}` : ""}`);
 		} else {
-			if (spec.tag) out.push(`tag: #${spec.tag}`);
-			if (spec.notTag) out.push(`not_tag: #${spec.notTag}`);
+			if (spec.any) out.push("match: any");
+			if (spec.tag) out.push(`tag: ${embedTagList(spec.tag).map((tag) => `#${tag}`).join(" ")}`);
+			if (spec.notTag) out.push(`not_tag: ${embedTagList(spec.notTag).map((tag) => `#${tag}`).join(" ")}`);
 			if (spec.filter) out.push(`filter: ${spec.filter}`);
 			if (spec.notFilter) out.push(`not_filter: ${spec.notFilter}`);
 			if (spec.tasks) out.push(`tasks: ${spec.tasks}`);
@@ -955,7 +998,8 @@ class SetFilterModal extends Modal {
 		const tags = new Set<string>();
 		for (const section of everything) for (const tag of textTags(section.raw)) tags.add(tag);
 		for (const tag of [...tags].sort()) tagList.createEl("option", { value: `#${tag}` });
-		const cleanTag = (v: string): string => v.trim().replace(/^#+/, "");
+		const cleanTag = (v: string): string => embedTagList(v).join(" ");
+		const showTags = (v: string): string => embedTagList(v).map((tag) => `#${tag}`).join(" ");
 
 		const text = (name: string, desc: string, get: () => string, set: (v: string) => void, list = ""): void => {
 			new Setting(el).setName(name).setDesc(desc).addText((t) => {
@@ -976,8 +1020,15 @@ class SetFilterModal extends Modal {
 			});
 		};
 
-		text("Tagged", "Sections carrying this tag; a nested tag counts.", () => (d.tag ? `#${d.tag}` : ""), (v) => (d.tag = cleanTag(v)), tagIds);
-		text("Not tagged", "Leave out sections carrying this tag.", () => (d.notTag ? `#${d.notTag}` : ""), (v) => (d.notTag = cleanTag(v)), tagIds);
+		pick(
+			"Match",
+			"How the rules below combine. Exclusions (“Not tagged”, “Not containing”) always apply.",
+			[["all", "All of the rules (AND)"], ["any", "Any of the rules (OR)"]],
+			() => (d.any ? "any" : "all"),
+			(v) => (d.any = v === "any"),
+		);
+		text("Tagged", "Sections carrying this tag; a nested tag counts. Several tags, with spaces between, are a rule each.", () => showTags(d.tag), (v) => (d.tag = cleanTag(v)), tagIds);
+		text("Not tagged", "Leave out sections carrying this tag, or any of several.", () => showTags(d.notTag), (v) => (d.notTag = cleanTag(v)), tagIds);
 		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()));
 		text("Not containing", "Leave out sections with this text.", () => d.notFilter, (v) => (d.notFilter = v.trim()));
 		pick("Tasks", "Narrow by the section's tasks.", [["", "Any"], ...EMBED_TASKS.map((o): [string, string] => [o.value, o.label])], () => d.tasks, (v) => (d.tasks = v as EmbedTasks));
@@ -1274,7 +1325,7 @@ export function pickSection(plugin: SectionCardsPlugin, onPick: (criteria: Embed
 			modes.push({ label: `All H${level} sections`, note: `${n} now, and any added later`, value: () => set({}) });
 			modes.push({
 				label: "Combine rules…",
-				note: "Tags, text, exclusions, tasks, dates, color, order and how many — together",
+				note: "Tags, text, tasks, dates and color together — all of them (AND) or any of them (OR) — plus exclusions, order and how many",
 				value: () => new SetFilterModal(app, name, sources, base, again, onPick).open(),
 			});
 

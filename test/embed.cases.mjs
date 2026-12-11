@@ -27,7 +27,7 @@ import {
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", folder: "", level: 2, title: "Goals", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", folder: "", level: 2, title: "Goals", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
 	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid", zoom: 130 }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
@@ -281,4 +281,38 @@ t("embed: picks and the under rule follow a heading rename; folder sets follow t
 	assert.strictEqual(followFolderRename(folder, "P/Op", "X"), null);
 	assert.strictEqual(followFileRename(folder, "P/Open/a.md", "P/Open/b.md"), null);
 	assert.ok(inEmbedFolder("P/Open/a.md", "P/Open") && inEmbedFolder("a.md", "/") && !inEmbedFolder("P/Opener/a.md", "P/Open"));
+});
+
+t("embed: set rules combine as all of them (AND) or any of them (OR)", () => {
+	// All of them is the default: open tasks AND the tag.
+	assert.deepStrictEqual(pickTitles({ tasks: "open", tag: "a" }), ["12-09 Wed"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "open", tag: "a", any: true }), ["12-09 Wed", "12-08 Tue", "12-10 Thu", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "done", date: "today", any: true }), ["12-09 Wed", "11-30 Mon"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "done", under: "Home", any: true }), ["11-30 Mon", "12-10 Thu", "Someday"]);
+	// Exclusions hold either way.
+	assert.deepStrictEqual(pickTitles({ tasks: "open", tag: "a", any: true, notFilter: "nothing" }), ["12-09 Wed", "12-08 Tue", "Someday"]);
+	assert.deepStrictEqual(pickTitles({ tasks: "overdue", date: "today", any: true, notTag: "a" }), ["12-08 Tue"]);
+	// With one rule, or none, the choice changes nothing.
+	assert.deepStrictEqual(pickTitles({ tasks: "open", any: true }), pickTitles({ tasks: "open" }));
+	assert.deepStrictEqual(pickTitles({ any: true }).length, 5);
+	// Several tags are a rule each.
+	const multi = ["## A", "#x #y", "## B", "#x", "## C", "#y/z", "## D", "none"];
+	const names = (over) => selectEmbedSections(multi, setSpec(over)).map((s) => s.title);
+	assert.deepStrictEqual(names({ tag: "x y" }), ["A"]);
+	assert.deepStrictEqual(names({ tag: "x y", any: true }), ["A", "B", "C"]);
+	assert.deepStrictEqual(names({ notTag: "x y" }), ["D"]);
+});
+
+t("embed: the AND/OR choice and several tags are written, read back and described", () => {
+	const or = setSpec({ any: true, tag: "waiting blocked", notTag: "done x", tasks: "open" });
+	assert.strictEqual(formatEmbedSpec(or).split("\n").slice(2, 5).join("|"), "match: any|tag: #waiting #blocked|not_tag: #done #x");
+	assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(or)), or);
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\nmatch: OR\ntags: #a, b").any, true);
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\nmatch: OR\ntags: #a, b").tag, "a b");
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\nmatch: all").any, false);
+	assert.strictEqual(describeEmbedSet(setSpec({ tag: "waiting", tasks: "open" })), "H2 sections tagged #waiting with open tasks");
+	assert.strictEqual(describeEmbedSet(setSpec({ tag: "waiting", tasks: "open", any: true })), "H2 sections tagged #waiting or with open tasks");
+	assert.strictEqual(describeEmbedSet(or), "H2 sections tagged #waiting or #blocked or with open tasks, not tagged #done or #x");
+	assert.strictEqual(describeEmbedSet(setSpec({ tag: "a b" })), "H2 sections tagged #a and #b");
+	assert.strictEqual(describeEmbedSet(setSpec({ tasks: "open", any: true })), "H2 sections with open tasks");
 });
