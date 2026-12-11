@@ -112,7 +112,8 @@ changes, edited with a click, its checkboxes ticking the task in the note it cam
 
 ![A Project Notes note with two embeds: under Meetings, a grid of cards for every meeting tagged #atlas in Meeting Minutes; under Today, one day's card from Daily Notes](screenshots/embeds.png)
 
-The Project Notes above holds no meeting notes or tasks of its own — only two small blocks:
+For example, in the above note, the Project Notes holds no meeting notes or tasks of its own —
+only two small blocks:
 
 - **Meetings** gathers every section of *Meeting Minutes* tagged `#atlas`, newest first, as a
   grid of cards. A meeting tagged tomorrow joins on its own.
