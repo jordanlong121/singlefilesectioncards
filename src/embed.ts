@@ -10,6 +10,7 @@ import {
 	MarkdownRenderer,
 	MarkdownView,
 	Menu,
+	Platform,
 	Modal,
 	Notice,
 	Scope,
@@ -27,10 +28,10 @@ import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, h
 import { bodyForRender, sectionBlocks, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
 import { TASK_RE, taskDone, taskLineIndexes, dueTaskSummary, toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
 import { processNote } from "./history";
-import { quickAddToSection, retitleSectionInFile, sectionChangedOnDisk, writeSection, writeSectionChecked } from "./writes";
+import { deleteSection, quickAddToSection, retitleSectionInFile, sectionChangedOnDisk, writeSection, writeSectionChecked } from "./writes";
 import { headingLinkEdits, applyLinkEditsElsewhere } from "./headinglinks";
 import { buildPlainEditor } from "./editing";
-import { FileSuggestModal, QuickAddModal, TextInputModal, UnsavedChangesModal, askEditConflict } from "./modals";
+import { ConfirmDeleteModal, FileSuggestModal, QuickAddModal, TextInputModal, UnsavedChangesModal, askEditConflict } from "./modals";
 import type SectionCardsPlugin from "../main";
 
 /** The code block's language: ```section-card. */
@@ -1122,18 +1123,20 @@ class SetFilterModal extends Modal {
 		const containing = pair();
 		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()), "", containing);
 		text("Not containing", "Leave out sections with this text.", () => d.notFilter, (v) => (d.notFilter = v.trim()), "", containing);
-		pick("Tasks", "Narrow by the section's tasks.", [["", "Any"], ...EMBED_TASKS.map((o): [string, string] => [o.value, o.label])], () => d.tasks, (v) => (d.tasks = v as EmbedTasks));
+		const tasksDates = pair();
+		pick("Tasks", "Narrow by the section's tasks.", [["", "Any"], ...EMBED_TASKS.map((o): [string, string] => [o.value, o.label])], () => d.tasks, (v) => (d.tasks = v as EmbedTasks), tasksDates);
 		const dates: [string, string][] = [["", "Any"], ...EMBED_DATES.map((o): [string, string] => [o.value, o.label])];
 		if (d.date && !dates.some(([v]) => v === d.date)) dates.push([d.date, d.date.replace("-", " ") + " days"]);
-		pick("Heading date", "For headings holding a date like 2026-12-09.", dates, () => d.date, (v) => (d.date = v));
+		pick("Heading date", "For headings holding a date like 2026-12-09.", dates, () => d.date, (v) => (d.date = v), tasksDates);
 		const colors: [string, string][] = [["", "Any"], ["any", "Any color (not plain)"], ...CARD_COLORS.map(([name]): [string, string] => [name, name.charAt(0).toUpperCase() + name.slice(1)])];
-		pick("Card color", "The color given to the card in the cards view.", colors, () => d.color, (v) => (d.color = v));
+		const colorUnder = pair();
+		pick("Card color", "The color given to the card in the cards view.", colors, () => d.color, (v) => (d.color = v), colorUnder);
 		if (!d.folder && this.sources.length === 1) {
 			const lines = this.sources[0].lines;
 			const heads = parseAncestorHeadings(lines, d.level).map((h) => lines[h.line].trim());
 			const options: [string, string][] = [["", "Anywhere"], ...[...new Set(heads)].map((h): [string, string] => [h, h])];
 			if (d.under && !options.some(([v]) => v === d.under)) options.push([d.under, d.under]);
-			if (options.length > 1) pick("Under the heading", "Only sections beneath this heading.", options, () => d.under, (v) => (d.under = v));
+			if (options.length > 1) pick("Under the heading", "Only sections beneath this heading.", options, () => d.under, (v) => (d.under = v), colorUnder);
 		}
 		pick("Order", "How the sections are sorted.", EMBED_SORTS.map((o): [string, string] => [o.value, o.label]), () => d.sort, (v) => (d.sort = v as EmbedSort));
 		const keep = d.limit ? `${d.limit < 0 ? "last " : ""}${Math.abs(d.limit)}` : "";
@@ -1498,7 +1501,7 @@ interface EmbedUnit {
 /** What Obsidian draws for a task line — the boxes whose order names the line. */
 const TASK_BOX = "input[type=checkbox]";
 /** Clicks on these keep their own meaning instead of opening the editor. */
-const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer, .sfsc-embed-toolbar, .sfsc-embed-filter";
+const OWN_CLICK = "a, button, input, select, textarea, summary, audio, video, .copy-code-button, .internal-embed, .sfsc-embed-editor, .sfsc-embed-footer, .sfsc-embed-toolbar, .sfsc-embed-sub-actions, .sfsc-embed-filter";
 
 /** One rendered embed block. */
 export class SectionEmbed extends MarkdownRenderChild {
@@ -1736,7 +1739,11 @@ export class SectionEmbed extends MarkdownRenderChild {
 					frame.createDiv({ cls: "sfsc-embed-sub-hidden", text: `${part.hidden} more not shown`, attr: { "aria-label": "Only the paragraphs meeting the set's rules are shown. Click the card to see and edit all of it." } });
 				}
 				const unit: EmbedUnit = { file: sub.file, section: sub.section, level: subLevel, frame, body: subBody, sub: true, tasks: part?.tasks };
-				this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
+				// Drawn as a card, it has a card's action strip — along its bottom edge, shown
+				// on hover — as in the cards view. On touch, and "as written", the buttons
+				// stay in the title row.
+				if (spec.view !== "text" && !Platform.isMobile) this.buildCardStrip(header, unit);
+				else this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
 				units.push(unit);
 				// Title and text, folded once — what the cards view's filter looks through.
 				frames.push({ frame, text: searchFold(sub.section.title + "\n" + (part ? part.text : sub.section.raw)) });
@@ -1892,6 +1899,83 @@ export class SectionEmbed extends MarkdownRenderChild {
 		if (unit) button("external-link", "Open this section in the note", () => void this.plugin.revealSection(unit.file, unit.section.headingLine));
 		if (!unit?.sub && file) button(DECK_ICON, "Open the note as cards", () => void this.plugin.openCardsView(file.path, unit?.section.headingRaw));
 		button("more-horizontal", "More", (evt) => (unit ? this.openMenu(evt, unit) : this.openSetMenu(evt)));
+	}
+
+	/** The cards whose strip was moved up under the title bar (it rides the bottom edge
+	 * otherwise) — remembered while the embed lives, as the cards view does. */
+	private readonly stripTop = new Set<string>();
+
+	/**
+	 * A card's action strip, as on a card of the cards view: the same buttons in the same
+	 * order, at the same size, along the card's bottom edge until moved under its title.
+	 * What a card there does in place (make it big, drag) opens the cards view here.
+	 */
+	private buildCardStrip(header: HTMLElement, unit: EmbedUnit): void {
+		// A child of the title bar, as on a card: it hangs under the bar, or — the bar
+		// stepping aside as its anchor — along the card's bottom edge.
+		const frame = unit.frame;
+		frame.addClass("has-strip");
+		const strip = header.createDiv({ cls: "sfsc-embed-sub-actions" });
+		// Acting closes the strip: a clicked button would otherwise hold it open by focus.
+		strip.addEventListener("click", (evt) => (evt.target as HTMLElement | null)?.closest("button")?.blur(), { capture: true });
+		const button = (cls: string, icon: string | [string, string], label: string, run: (evt: MouseEvent) => void): HTMLElement => {
+			const btn = strip.createEl("button", { cls: `sfsc-embed-tool ${cls}` });
+			if (typeof icon === "string") fastIcon(btn, icon);
+			else iconOr(btn, icon);
+			btn.setAttr("aria-label", label);
+			btn.addEventListener("click", (evt) => {
+				evt.preventDefault();
+				evt.stopPropagation();
+				run(evt);
+			});
+			return btn;
+		};
+		const { file } = unit;
+		button("is-quickadd", "plus", "Quick add text to this card", () => this.quickAdd(unit));
+		button("is-color", "palette", "Set this card's color", (evt) => this.openColorMenu(evt, unit));
+		button("is-delete", "trash-2", "Delete this card", () => this.confirmDelete(unit));
+		button("is-big", DECK_ICON, "Open this card in the cards view", () => void this.plugin.openCardsView(file.path, unit.section.headingRaw));
+		button("is-sticky", "sticky-note", "Open in a sticky window", () => void this.plugin.openSticky(file.path, unit.section.headingRaw));
+		button("is-open", "external-link", "Open this section in the note", () => void this.plugin.revealSection(file, unit.section.headingLine));
+		const key = `${file.path}\u0001${unit.section.headingRaw}`;
+		const move = button("is-movestrip", "arrow-up-to-line", "", () => {
+			if (this.stripTop.has(key)) this.stripTop.delete(key);
+			else this.stripTop.add(key);
+			place();
+		});
+		const place = (): void => {
+			const top = this.stripTop.has(key);
+			frame.toggleClass("is-actions-top", top);
+			move.empty();
+			iconOr(move, top ? ["arrow-down-to-line", "arrow-down"] : ["arrow-up-to-line", "arrow-up"]);
+			move.setAttr("aria-label", top ? "Move these buttons to the bottom" : "Move these buttons back to the top");
+		};
+		place();
+		button("is-more", "more-horizontal", "More", (evt) => this.openMenu(evt, unit));
+	}
+
+	/** Delete a card's section from its note, after asking — with an Undo on the notice. */
+	private confirmDelete(unit: EmbedUnit): void {
+		const { file, section, level } = unit;
+		const title = section.title || "(untitled)";
+		new ConfirmDeleteModal(this.app, title, async () => {
+			const ok = await deleteSection(this.app, file, level, section);
+			if (ok) {
+				const notice = new Notice(
+					createFragment((frag) => {
+						frag.createSpan({ text: `Deleted “${title}” from ${file.basename}` });
+						const btn = frag.createEl("button", { cls: "sfsc-notice-undo", text: "Undo" });
+						btn.addEventListener("click", (evt) => {
+							evt.stopPropagation();
+							notice.hide();
+							void this.plugin.stepHistory(file, false).then(() => this.render(true));
+						});
+					}),
+					8000,
+				);
+			} else new Notice("Couldn't find that section — the note changed on disk.");
+			await this.render(true);
+		}).open();
 	}
 
 	/** The unit a click landed in: a sub-card, else the embedded section. Null for a
