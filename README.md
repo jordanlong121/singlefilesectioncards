@@ -40,12 +40,14 @@ If this plugin is useful to you, you can support its development:
 
 <a href="https://buymeacoffee.com/zippydo"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="42"></a>
 
-## New in 2.6.0
+## New in 2.7.0
 
 **Embedded cards.** Embed cards from one note into another. Use filters and rules to
 dynamically include or exclude content: by tag, text, tasks, date, color or parent heading,
 matching all of the rules or any of them — down to just the paragraphs that match. See
 [Embeds](#embeds-cards-from-other-notes-in-any-note).
+
+### New in 2.6.0
 
 **Dividers that do things.** Every heading above the card level gets a bar: drop cards on it,
 add one with **+**, rename it, fold it (remembered per note), or drag it to move the whole group.
