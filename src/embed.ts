@@ -1055,7 +1055,7 @@ class SetFilterModal extends Modal {
 	onOpen(): void {
 		const d = this.draft;
 		this.setTitle(`H${d.level} sections of ${this.name}`);
-		this.modalEl.addClass("sfsc-embed-set-modal");
+		this.modalEl.addClass("sfsc-embed-set-modal", "sfsc-embed-rules-modal");
 		const el = this.contentEl;
 		const preview = createDiv({ cls: "sfsc-embed-set-preview" });
 		const update = (): void => {
@@ -1077,8 +1077,10 @@ class SetFilterModal extends Modal {
 		const cleanTag = (v: string): string => embedTagList(v).join(" ");
 		const showTags = (v: string): string => embedTagList(v).map((tag) => `#${tag}`).join(" ");
 
-		const text = (name: string, desc: string, get: () => string, set: (v: string) => void, list = ""): void => {
-			new Setting(el).setName(name).setDesc(desc).addText((t) => {
+		// Two fields that belong together share a line, each in its own column.
+		const pair = (): HTMLElement => el.createDiv({ cls: "sfsc-embed-set-pair" });
+		const text = (name: string, desc: string, get: () => string, set: (v: string) => void, list = "", into: HTMLElement = el): void => {
+			new Setting(into).setName(name).setDesc(desc).addText((t) => {
 				t.setValue(get()).onChange((v) => {
 					set(v);
 					update();
@@ -1086,8 +1088,8 @@ class SetFilterModal extends Modal {
 				if (list) t.inputEl.setAttr("list", list);
 			});
 		};
-		const pick = (name: string, desc: string, options: [string, string][], get: () => string, set: (v: string) => void): void => {
-			new Setting(el).setName(name).setDesc(desc).addDropdown((dd) => {
+		const pick = (name: string, desc: string, options: [string, string][], get: () => string, set: (v: string) => void, into: HTMLElement = el): void => {
+			new Setting(into).setName(name).setDesc(desc).addDropdown((dd) => {
 				for (const [value, label] of options) dd.addOption(value, label);
 				dd.setValue(get()).onChange((v) => {
 					set(v);
@@ -1096,14 +1098,16 @@ class SetFilterModal extends Modal {
 			});
 		};
 
+		const matching = pair();
 		pick(
 			"Match",
 			"How the rules below combine. Exclusions (“Not tagged”, “Not containing”) always apply.",
 			[["all", "All of the rules (AND)"], ["any", "Any of the rules (OR)"]],
 			() => (d.any ? "any" : "all"),
 			(v) => (d.any = v === "any"),
+			matching,
 		);
-		new Setting(el)
+		new Setting(matching)
 			.setName("Only the matching paragraphs")
 			.setDesc("In each card, show just the paragraphs and list items that meet the tag, text and task rules themselves; a section with none is left out. Click a card to see and edit all of it.")
 			.addToggle((t) =>
@@ -1112,10 +1116,12 @@ class SetFilterModal extends Modal {
 					update();
 				}),
 			);
-		text("Tagged", "Sections carrying this tag; a nested tag counts. Several tags, with spaces between, are a rule each.", () => showTags(d.tag), (v) => (d.tag = cleanTag(v)), tagIds);
-		text("Not tagged", "Leave out sections carrying this tag, or any of several.", () => showTags(d.notTag), (v) => (d.notTag = cleanTag(v)), tagIds);
-		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()));
-		text("Not containing", "Leave out sections with this text.", () => d.notFilter, (v) => (d.notFilter = v.trim()));
+		const tagging = pair();
+		text("Tagged", "Sections carrying this tag; a nested tag counts. Several tags, with spaces between, are a rule each.", () => showTags(d.tag), (v) => (d.tag = cleanTag(v)), tagIds, tagging);
+		text("Not tagged", "Leave out sections carrying this tag, or any of several.", () => showTags(d.notTag), (v) => (d.notTag = cleanTag(v)), tagIds, tagging);
+		const containing = pair();
+		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()), "", containing);
+		text("Not containing", "Leave out sections with this text.", () => d.notFilter, (v) => (d.notFilter = v.trim()), "", containing);
 		pick("Tasks", "Narrow by the section's tasks.", [["", "Any"], ...EMBED_TASKS.map((o): [string, string] => [o.value, o.label])], () => d.tasks, (v) => (d.tasks = v as EmbedTasks));
 		const dates: [string, string][] = [["", "Any"], ...EMBED_DATES.map((o): [string, string] => [o.value, o.label])];
 		if (d.date && !dates.some(([v]) => v === d.date)) dates.push([d.date, d.date.replace("-", " ") + " days"]);

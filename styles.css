@@ -7781,6 +7781,36 @@ body.is-phone .section-cards-label {
 	display: block;
 }
 
+/* The rules form: wide enough for two fields a line where they belong together. */
+.modal.sfsc-embed-rules-modal {
+	width: 880px;
+	max-width: 94vw;
+}
+
+.sfsc-embed-set-pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	column-gap: 28px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.sfsc-embed-set-pair:first-child {
+	border-top: none;
+}
+
+/* Out-ranks Obsidian's own modal rule, which strips the first setting's top padding
+   and rules a line above the second — the pair carries the line instead. */
+.modal.sfsc-embed-rules-modal:not(.mod-settings) .sfsc-embed-set-pair > .setting-item:not(.setting-item-heading) {
+	padding: var(--size-4-4, 16px) 0;
+	border-top: none;
+}
+
+@media (max-width: 700px) {
+	.sfsc-embed-set-pair {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 .sfsc-embed-set-preview {
 	margin-top: 12px;
 	padding: 8px 10px;
