@@ -555,8 +555,8 @@ out; click the card to see and edit all of it. Checkboxes still tick the right t
 A nested tag (`#risk/low`) counts for its parent; text matches ignore
 case and accents; weeks run Monday to Sunday. The set is worked out each time a source note
 changes, so sections join and leave on their own. Each one is a card you click to edit, with
-its own toolbar; the layout button arranges them. Right-click a set → **Change what this set
-shows…** reopens its rules.
+its own toolbar; the layout button arranges them. The eye button on the set's toolbar — or
+right-click a set → **Change what this set shows…** — reopens its rules.
 
 **Filter box.** Whenever an embed shows cards (a set, or a section whose sub-sections are laid
 out as cards) it has a **Filter…** box, in the title bar or just above the cards. Typing shows

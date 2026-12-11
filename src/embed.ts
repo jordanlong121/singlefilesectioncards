@@ -1870,6 +1870,8 @@ export class SectionEmbed extends MarkdownRenderChild {
 				const at = btn.getBoundingClientRect();
 				this.openViewPicker(at.left, at.bottom, btn);
 			});
+			// A set's rules (or its hand-picked list), one click away.
+			if (isEmbedSet(this.spec)) button("eye", this.spec.picks.length ? "Change the picked sections" : "Change what this set shows", () => void this.editSet());
 		}
 		if (unit) {
 			if (!unit.sub) button("pencil", "Edit this section", () => this.startEditing(unit));
@@ -2013,7 +2015,7 @@ export class SectionEmbed extends MarkdownRenderChild {
 			menu.addItem((item) =>
 				item
 					.setTitle(this.spec.picks.length ? "Change the picked sections…" : "Change what this set shows…")
-					.setIcon("list-filter")
+					.setIcon("eye")
 					.onClick(() => void this.editSet()),
 			);
 			this.addLookItems(menu, evt);
