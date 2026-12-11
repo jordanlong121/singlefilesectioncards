@@ -24,7 +24,7 @@ import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
 import { CARD_COLORS, DECK_ICON, LAYOUT_ICONS, resolveViewSettings } from "./settings";
 import { fastIcon } from "./icons";
 import { Section, HEADING_RE, stepFence, parseSections, parseAncestorHeadings, headingLevelsIn, mo, deckExcerpt, searchFold, ISO_DATE_RE, validIsoDate } from "./sections";
-import { bodyForRender, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
+import { bodyForRender, sectionBlocks, trimTrailingBlankLines, flipMarkerLine } from "./blocks";
 import { TASK_RE, taskDone, taskLineIndexes, dueTaskSummary, toggleTaskInFile, toggleTaskWithTasksApi } from "./tasks";
 import { processNote } from "./history";
 import { quickAddToSection, retitleSectionInFile, sectionChangedOnDisk, writeSection, writeSectionChecked } from "./writes";
@@ -79,6 +79,10 @@ export interface EmbedSpec {
 	/** How the narrowing rules (tags, text, tasks, date, color, under) combine: a section
 	 * must pass all of them (AND, the default), or any one of them (OR). */
 	any: boolean;
+	/** Draw, in each card, only the paragraphs and list items that themselves meet the
+	 * tag, text and task rules — the rest of the section stays in the note, unshown, and
+	 * a section with no such paragraph is left out of the set. */
+	matchOnly: boolean;
 	/** Narrow by task state: with open tasks, with tasks due today or overdue, with
 	 * overdue tasks, with every task done, or with no tasks at all. */
 	tasks: EmbedTasks;
@@ -150,7 +154,7 @@ export type EmbedCriteria = Omit<EmbedSpec, "style" | "view" | "zoom" | "showTit
 
 /** Criteria that name nothing and narrow nothing. */
 export function blankCriteria(): EmbedCriteria {
-	return { file: "", folder: "", level: 0, title: "", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0 };
+	return { file: "", folder: "", level: 0, title: "", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, matchOnly: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0 };
 }
 
 /** The tags in a rule's value ("#a, #b" or "a b"), without "#", in the order written. */
@@ -266,6 +270,7 @@ export function parseEmbedSpec(source: string): EmbedSpec {
 		else if (key === "folder") spec.folder = value.trim() === "/" ? "/" : value.trim().replace(/^\/+|\/+$/g, "");
 		else if (key === "tag" || key === "tags") spec.tag = embedTagList(value).join(" ");
 		else if (key === "match" || key === "combine") spec.any = /^(any|or|either)$/i.test(value.trim());
+		else if (key === "show" || key === "paragraphs") spec.matchOnly = /^(matching|matches|matched|match)$/i.test(value.trim());
 		else if (key === "filter" || key === "contains") spec.filter = value;
 		else if (key === "nottag" || key === "not_tag") spec.notTag = embedTagList(value).join(" ");
 		else if (key === "notfilter" || key === "not_filter" || key === "without") spec.notFilter = value;
@@ -403,9 +408,79 @@ export function filterEmbedSections(lines: string[], spec: EmbedCriteria, opts: 
 	return all.filter((s) => {
 		if (notTags.some((tag) => sectionHasTag(s, tag))) return false;
 		if (notNeedle && searchFold(s.raw).includes(notNeedle)) return false;
-		if (!rules.length) return true;
-		return spec.any ? rules.some((rule) => rule(s)) : rules.every((rule) => rule(s));
+		if (rules.length && !(spec.any ? rules.some((rule) => rule(s)) : rules.every((rule) => rule(s)))) return false;
+		// Showing only the matching paragraphs, a section with none has nothing to show:
+		// its rules were met by different paragraphs, not by any one of them.
+		const part = spec.matchOnly ? matchingEmbedBody(s, spec, today) : null;
+		return !part || part.text !== "";
 	});
+}
+
+/** What a card shows of its section when only the matching paragraphs are drawn. */
+export interface MatchingBody {
+	/** The paragraphs and list items kept, as markdown. */
+	text: string;
+	/** How many paragraphs and list items were left out. */
+	hidden: number;
+	/** For each task drawn, in order, its place among all of the section's tasks. */
+	tasks: number[];
+}
+
+/**
+ * The parts of a section that themselves meet the set's tag, text and task rules: each
+ * paragraph, and each top-level list item with what is nested under it, is tested on its
+ * own — against all of the rules, or any of them, as the set says. A rule the heading
+ * itself meets (a tag or the text in the title) holds for the whole section. The other
+ * rules (date, color, parent, exclusions) are about the section, not its paragraphs.
+ * Null when there is nothing to narrow by: the section is drawn whole.
+ */
+export function matchingEmbedBody(section: Section, spec: EmbedCriteria, today?: string): MatchingBody | null {
+	if (!spec.matchOnly || spec.picks.length) return null;
+	const day = today ?? isoOf(new Date());
+	const title = section.title;
+	const titleTags = textTags(title);
+	const needle = searchFold(spec.filter.trim());
+	const rules: ((text: string) => boolean)[] = [];
+	for (const tag of embedTagList(spec.tag)) {
+		const want = tag.toLowerCase();
+		const has = (tags: Set<string>): boolean => [...tags].some((have) => have === want || have.startsWith(want + "/"));
+		if (!has(titleTags)) rules.push((text) => has(textTags(text)));
+	}
+	if (needle && !searchFold(title).includes(needle)) rules.push((text) => searchFold(text).includes(needle));
+	if (spec.tasks) {
+		rules.push((text) => {
+			const t = sectionTaskStats(text, day);
+			if (spec.tasks === "open") return t.open > 0;
+			if (spec.tasks === "due") return t.dueToday + t.overdue > 0;
+			if (spec.tasks === "overdue") return t.overdue > 0;
+			if (spec.tasks === "done") return t.done > 0 && !t.open;
+			return t.open + t.done === 0;
+		});
+	}
+	if (!rules.length) return null;
+	const lines = section.body.split("\n");
+	const blocks = sectionBlocks(lines);
+	const kept: string[] = [];
+	const keptLines = new Set<number>();
+	let hidden = 0;
+	let last: { kind: string } | null = null;
+	for (const block of blocks) {
+		const text = lines.slice(block.start, block.end).join("\n");
+		if (!(spec.any ? rules.some((rule) => rule(text)) : rules.every((rule) => rule(text)))) {
+			hidden++;
+			continue;
+		}
+		// Items that were one list stay one list; anything else is set apart.
+		if (last && !(last.kind === "item" && block.kind === "item")) kept.push("");
+		kept.push(text);
+		for (let i = block.start; i < block.end; i++) keptLines.add(i);
+		last = block;
+	}
+	const tasks: number[] = [];
+	taskLineIndexes(lines).forEach((line, nth) => {
+		if (keptLines.has(line)) tasks.push(nth);
+	});
+	return { text: kept.join("\n"), hidden, tasks };
 }
 
 /** Sort what was let through and keep the first or last few. Ties, and sections with no
@@ -489,6 +564,7 @@ export function formatEmbedSpec(spec: EmbedSpec): string {
 			for (const pick of spec.picks) out.push(`pick: ${pick.title}${pick.nth > 1 ? ` ^${pick.nth}` : ""}`);
 		} else {
 			if (spec.any) out.push("match: any");
+			if (spec.matchOnly) out.push("show: matching");
 			if (spec.tag) out.push(`tag: ${embedTagList(spec.tag).map((tag) => `#${tag}`).join(" ")}`);
 			if (spec.notTag) out.push(`not_tag: ${embedTagList(spec.notTag).map((tag) => `#${tag}`).join(" ")}`);
 			if (spec.filter) out.push(`filter: ${spec.filter}`);
@@ -1027,6 +1103,15 @@ class SetFilterModal extends Modal {
 			() => (d.any ? "any" : "all"),
 			(v) => (d.any = v === "any"),
 		);
+		new Setting(el)
+			.setName("Only the matching paragraphs")
+			.setDesc("In each card, show just the paragraphs and list items that meet the tag, text and task rules themselves; a section with none is left out. Click a card to see and edit all of it.")
+			.addToggle((t) =>
+				t.setValue(d.matchOnly).onChange((v) => {
+					d.matchOnly = v;
+					update();
+				}),
+			);
 		text("Tagged", "Sections carrying this tag; a nested tag counts. Several tags, with spaces between, are a rule each.", () => showTags(d.tag), (v) => (d.tag = cleanTag(v)), tagIds);
 		text("Not tagged", "Leave out sections carrying this tag, or any of several.", () => showTags(d.notTag), (v) => (d.notTag = cleanTag(v)), tagIds);
 		text("Containing", "Text in the heading or the section, case aside.", () => d.filter, (v) => (d.filter = v.trim()));
@@ -1400,6 +1485,8 @@ interface EmbedUnit {
 	/** Where the section's text is drawn, and where its editor opens. */
 	body: HTMLElement;
 	sub: boolean;
+	/** When only some paragraphs are drawn: each drawn task's place among the section's. */
+	tasks?: number[];
 }
 
 /** What Obsidian draws for a task line — the boxes whose order names the line. */
@@ -1635,12 +1722,18 @@ export class SectionEmbed extends MarkdownRenderChild {
 				header.createDiv({ cls: "sfsc-embed-sub-title", text: sub.section.title || "(untitled)" });
 				if (overFolder) header.createDiv({ cls: "sfsc-embed-sub-source", text: sub.file.basename });
 				const subBody = frame.createDiv({ cls: "sfsc-embed-sub-body" });
-				if (sub.section.body.trim()) await draw(sub.section.body, subBody, sub.file.path);
-				const unit: EmbedUnit = { file: sub.file, section: sub.section, level: subLevel, frame, body: subBody, sub: true };
+				const part = set ? matchingEmbedBody(sub.section, spec, todayIso()) : null;
+				const text = part ? part.text : sub.section.body;
+				if (text.trim()) await draw(text, subBody, sub.file.path);
+				if (part?.hidden) {
+					frame.addClass("is-partial");
+					frame.createDiv({ cls: "sfsc-embed-sub-hidden", text: `${part.hidden} more not shown`, attr: { "aria-label": "Only the paragraphs meeting the set's rules are shown. Click the card to see and edit all of it." } });
+				}
+				const unit: EmbedUnit = { file: sub.file, section: sub.section, level: subLevel, frame, body: subBody, sub: true, tasks: part?.tasks };
 				this.buildToolbar(header.createDiv({ cls: "sfsc-embed-toolbar" }), unit);
 				units.push(unit);
 				// Title and text, folded once — what the cards view's filter looks through.
-				frames.push({ frame, text: searchFold(sub.section.title + "\n" + sub.section.raw) });
+				frames.push({ frame, text: searchFold(sub.section.title + "\n" + (part ? part.text : sub.section.raw)) });
 			}
 			if (filterHost) this.buildFilter(filterHost, toolbarHost, holder, frames);
 			if (more) root.createDiv({ cls: "sfsc-embed-empty", text: `…and ${more} more not shown. Narrow the set to see them.` });
@@ -1850,7 +1943,9 @@ export class SectionEmbed extends MarkdownRenderChild {
 		const file = unit.file;
 		// With sub-cards drawn, the section's own body shows only the text above them —
 		// whose tasks are still the section's first, so the count holds either way.
-		const nth = this.taskBoxes(unit).indexOf(box);
+		const drawn = this.taskBoxes(unit).indexOf(box);
+		// A card showing only its matching paragraphs skips tasks: count the section's own.
+		const nth = drawn < 0 ? -1 : unit.tasks ? (unit.tasks[drawn] ?? -1) : drawn;
 		if (nth < 0) return;
 		const { section, level } = unit;
 		const settings = this.plugin.settings;

@@ -541,7 +541,18 @@ limit: 5
 Rules narrow each other: a section must pass all of them (open tasks AND tagged `#waiting`).
 Add `match: any` — **Match → Any of the rules (OR)** on the form — and passing any one is
 enough (open tasks OR tagged `#waiting`). Several tags on one line (`tag: #waiting #blocked`)
-are a rule each. Exclusions (`not_tag:`, `not_filter:`) always apply, either way. A nested tag (`#risk/low`) counts for its parent; text matches ignore
+are a rule each. Exclusions (`not_tag:`, `not_filter:`) always apply, either way.
+
+**Only the matching paragraphs.** Normally a card shows its whole section. Turn on **Only the
+matching paragraphs** on the form (`show: matching` in the block) and each card shows just the
+paragraphs and list items that meet the tag, text and task rules themselves — with `tag:
+#waiting`, only the lines tagged `#waiting`; with `tasks: open` as well, only the open tasks
+tagged `#waiting`. A list item brings what is nested under it, and a tag or text in the heading
+counts for the whole section. A section where no single paragraph meets the rules is left out
+of the set. A small note under the card says how many paragraphs are left
+out; click the card to see and edit all of it. Checkboxes still tick the right task.
+
+A nested tag (`#risk/low`) counts for its parent; text matches ignore
 case and accents; weeks run Monday to Sunday. The set is worked out each time a source note
 changes, so sections join and leave on their own. Each one is a card you click to edit, with
 its own toolbar; the layout button arranges them. Right-click a set → **Change what this set

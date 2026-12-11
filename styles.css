@@ -7631,6 +7631,21 @@ body.is-phone .section-cards-label {
 	font-size: 0.92em;
 }
 
+/* Under a card showing only its matching paragraphs: how many it is leaving out. */
+.sfsc-embed-sub-hidden {
+	padding: 0 10px 6px;
+	font-size: 0.75em;
+	color: var(--text-faint);
+}
+
+.sfsc-embed-subs.is-plain > .sfsc-embed-sub > .sfsc-embed-sub-hidden {
+	padding-left: 0;
+}
+
+.sfsc-embed-sub.is-editing > .sfsc-embed-sub-hidden {
+	display: none;
+}
+
 /* A set of sections shown "as written": one after another like the note's own text,
    each still its own frame (it is edited on its own), without the card around it. */
 .sfsc-embed-subs.is-plain {

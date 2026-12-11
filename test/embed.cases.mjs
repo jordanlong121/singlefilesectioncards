@@ -18,6 +18,7 @@ import {
 	isEmbedSet,
 	selectEmbedSections,
 	textTags,
+	matchingEmbedBody,
 	describeEmbedSet,
 	embedDateRange,
 	normalizeEmbedDate,
@@ -27,7 +28,7 @@ import {
 import { t } from "./harness.mjs";
 import assert from "assert";
 
-const spec = (over = {}) => ({ file: "A/Road.md", folder: "", level: 2, title: "Goals", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
+const spec = (over = {}) => ({ file: "A/Road.md", folder: "", level: 2, title: "Goals", nth: 1, tag: "", filter: "", notTag: "", notFilter: "", any: false, matchOnly: false, tasks: "", date: "", color: "", under: "", picks: [], sort: "", limit: 0, style: "card", view: "text", zoom: 100, showTitle: true, chain: [], ...over });
 
 t("embed: a written block reads back as the same spec", () => {
 	for (const s of [spec(), spec({ style: "text", showTitle: false, nth: 3 }), spec({ view: "grid", zoom: 130 }), spec({ view: "horizontal", level: 0 }), spec({ level: 0 }), spec({ title: "C# notes: part 2" })]) {
@@ -315,4 +316,46 @@ t("embed: the AND/OR choice and several tags are written, read back and describe
 	assert.strictEqual(describeEmbedSet(or), "H2 sections tagged #waiting or #blocked or with open tasks, not tagged #done or #x");
 	assert.strictEqual(describeEmbedSet(setSpec({ tag: "a b" })), "H2 sections tagged #a and #b");
 	assert.strictEqual(describeEmbedSet(setSpec({ tasks: "open", any: true })), "H2 sections with open tasks");
+});
+
+t("embed: a card can show only the paragraphs that meet the rules", () => {
+	const lines = [
+		"## Calls", "Intro text.", "", "- [ ] ring Ana #waiting", "  - nested note", "- [x] done one #waiting", "- [ ] plain open", "",
+		"A paragraph #waiting", "still it.", "", "```", "- [ ] fenced #waiting", "```",
+		"## Tagged #waiting", "- [ ] a", "", "words",
+	];
+	const [calls, tagged] = parseSections(lines, 2);
+	const part = (section, over) => matchingEmbedBody(section, setSpec({ matchOnly: true, ...over }), "2026-12-09");
+	// Off, hand-picked, or with nothing to narrow by: the section is drawn whole.
+	assert.strictEqual(matchingEmbedBody(calls, setSpec({ tag: "waiting" })), null);
+	assert.strictEqual(part(calls, {}), null);
+	assert.strictEqual(part(calls, { date: "today", color: "red" }), null);
+	assert.strictEqual(part(calls, { tag: "waiting", picks: [{ title: "Calls", nth: 1 }] }), null);
+	// A tag: its items (with what is nested) and paragraphs; the list stays one list.
+	assert.deepStrictEqual(part(calls, { tag: "waiting" }), {
+		text: "- [ ] ring Ana #waiting\n  - nested note\n- [x] done one #waiting\n\nA paragraph #waiting\nstill it.",
+		hidden: 3, // a tag inside a code fence is not a tag
+		tasks: [0, 1],
+	});
+	// Open tasks AND the tag, in the same paragraph.
+	assert.deepStrictEqual(part(calls, { tag: "waiting", tasks: "open" }), { text: "- [ ] ring Ana #waiting\n  - nested note", hidden: 5, tasks: [0] });
+	// Open tasks OR the text.
+	assert.deepStrictEqual(part(calls, { filter: "INTRO", tasks: "open", any: true }), { text: "Intro text.\n\n- [ ] ring Ana #waiting\n  - nested note\n- [ ] plain open", hidden: 3, tasks: [0, 2] });
+	assert.deepStrictEqual(part(calls, { tasks: "done" }).tasks, [1]);
+	assert.deepStrictEqual(part(calls, { tag: "nope" }), { text: "", hidden: 6, tasks: [] });
+	// A rule the heading meets holds for the whole section.
+	assert.strictEqual(part(tagged, { tag: "waiting" }), null);
+	assert.deepStrictEqual(part(tagged, { tag: "waiting", tasks: "open" }), { text: "- [ ] a", hidden: 1, tasks: [0] });
+	assert.strictEqual(part(tagged, { filter: "tagged" }), null);
+	// A section whose rules are met only by different paragraphs has nothing to show: it is left out.
+	const split = ["## A", "- [ ] open", "- [x] done #waiting", "## B", "- [ ] open #waiting", "## C #waiting", "- [ ] open"];
+	const names = (over) => selectEmbedSections(split, setSpec({ tag: "waiting", tasks: "open", ...over })).map((x) => x.title);
+	assert.deepStrictEqual(names({}), ["A", "B", "C #waiting"]);
+	assert.deepStrictEqual(names({ matchOnly: true }), ["B", "C #waiting"]);
+	assert.deepStrictEqual(names({ matchOnly: true, any: true }), ["A", "B", "C #waiting"]);
+	// Written and read back.
+	const s = setSpec({ tag: "waiting", matchOnly: true });
+	assert.ok(formatEmbedSpec(s).includes("\nshow: matching\n"));
+	assert.deepStrictEqual(parseEmbedSpec(formatEmbedSpec(s)), s);
+	assert.strictEqual(parseEmbedSpec("file: A\nlevel: 2\nshow: all").matchOnly, false);
 });
