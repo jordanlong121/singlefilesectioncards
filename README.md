@@ -6,6 +6,8 @@
 
 [![A day planner: the week at a glance, every day an editable card](screenshots/hero-planner.png)](#calendar)
 
+[![A project page built from other notes: meeting cards picked by tag, and today's card from the daily notes, embedded live](screenshots/hero-embeds.png)](#embeds-cards-from-other-notes-in-any-note)
+
 [![A novel in one note: parts and chapters as dividers, scenes as cards](screenshots/hero-novel.png)](#hierarchy--dividers)
 
 [![One note as a wall of editable cards](screenshots/hero-cards.png)](#layouts)

@@ -180,3 +180,18 @@ banner(
     "Parts and chapters as dividers, scenes as cards.",
     "hero-novel.png",
 )
+
+# The embeds banner uses screenshots/embeds-full.png, a live shot of the notes in
+# tools/embed-shot/ (a project note holding two embeds):
+#   HERO=1 node tools/embed-screenshot.mjs
+banner(
+    "embeds-full.png",
+    [
+        [("The best of", WHITE)],
+        [("a project page", BLUE)],
+        [("and ", WHITE), ("your notes", GREEN), (".", WHITE)],
+        [("Many notes, one view.", WHITE)],
+    ],
+    "Cards from other notes, live — by tag, task or date.",
+    "hero-embeds.png",
+)
