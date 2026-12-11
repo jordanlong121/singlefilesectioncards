@@ -1,6 +1,6 @@
 # Single File Section Cards
 
-[![Your notes, your layout — sixteen layouts for one note](screenshots/hero-views.webp)](#layouts)
+[![Your notes, your layout — sixteen ways to see your notes: fifteen layouts and embedded notes](screenshots/hero-views.webp)](#layouts)
 
 ## Why This Add-on?
 
