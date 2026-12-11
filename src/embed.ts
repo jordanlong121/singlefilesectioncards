@@ -1046,7 +1046,7 @@ class SetFilterModal extends Modal {
 		}
 		pick("Order", "How the sections are sorted.", EMBED_SORTS.map((o): [string, string] => [o.value, o.label]), () => d.sort, (v) => (d.sort = v as EmbedSort));
 		const keep = d.limit ? `${d.limit < 0 ? "last " : ""}${Math.abs(d.limit)}` : "";
-		text("Keep only", "A number for the first few, or “last 5” for the last few. Empty keeps all.", () => keep, (v) => {
+		text("Cards to show", "A number for the first few, or “last 5” for the last few. Empty shows all.", () => keep, (v) => {
 			const m = /^(first|last)?\s*(\d+)$/i.exec(v.trim());
 			d.limit = m ? (m[1]?.toLowerCase() === "last" ? -1 : 1) * Number(m[2]) : 0;
 		});
