@@ -95,6 +95,35 @@ switching to the Calendar no longer pushes the toolbar out of the tab.
 - **Deck.** The toolbar's deck button (or `D`) flips the view to thumbnails of your pinned
   and most recent card notes, each wearing its note's background — click one to hop over.
 
+## Embeds: cards from other notes, in any note
+
+A section doesn't have to stay in its own note. Embed it in another — a project page, a
+dashboard, a weekly review — and it shows up there as a live card: kept current as the source
+changes, edited with a click, its checkboxes ticking the task in the note it came from.
+
+![A Project Notes note with two embeds: under Meetings, a grid of cards for every meeting tagged #atlas in Meeting Minutes; under Today, one day's card from Daily Notes](screenshots/embeds.png)
+
+The Project Notes above holds no meeting notes or tasks of its own — only two small blocks:
+
+- **Meetings** gathers every section of *Meeting Minutes* tagged `#atlas`, newest first, as a
+  grid of cards. A meeting tagged tomorrow joins on its own.
+- **Today** is one section of *Daily Notes*: that day's card.
+
+What an embed can show:
+
+- **One section**, as a card or as plain text, with its sub-sections as running text or as
+  small cards in a Grid, Tight, Horizontal or Vertical layout.
+- **A set of sections** from a note — or from every note in a folder — chosen by tag, text,
+  open or due tasks, the date in the heading, card color or parent heading. Rules combine as
+  all of them (AND) or any of them (OR), with exclusions, an order and a limit.
+- **Only the matching paragraphs** of each card: just the lines tagged `#waiting`, say, or
+  just the open tasks.
+
+Each card in an embed has the cards view's own hover strip (quick add, color, delete, open in
+the cards view, sticky window, open in the note), and a **Filter…** box narrows the cards as
+you type. To add one, run **Embed a section from another note** in the editor and follow the
+picker. The details are under [Section embeds](#section-embeds).
+
 ## Layouts
 
 Pick a layout from the toolbar's **Layout** button beside the note's name — it opens a grid
