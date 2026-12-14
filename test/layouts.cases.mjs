@@ -9,7 +9,7 @@ import {
   detectLevelSetup, movableBlocks, deckExcerpt, LAYOUT_OPTIONS, locateCard,
   weekStartIso, weekDays, clampIso, isoDow, isWeekendIso, CALENDAR_RANGE_OPTIONS, CALENDAR_RANGE_ICONS,
   CALENDAR_RANGE_KEYS, calendarRangeDays, calendarRangeStep,
-  feedDayEvents, feedEventsByDays, parseFeed, feedEventLine, feedEventTag, mergeFeedLines, FEED_TAG_RE, feedFirstDay, daysBetween,
+  feedDayEvents, feedEventsByDays, parseFeed, feedEventLine, feedEventTag, feedTitleText, feedTitleMarkdown, sniffImageExtension, mergeFeedLines, FEED_TAG_RE, feedFirstDay, daysBetween,
   insertSection, deleteSection, retitleSectionInFile, quickAddToSection, pasteAtSectionEnd, pasteAboveSubheadings,
   syncFeedIntoSection, syncFeedIntoSections, insertSections, nestSectionsInFile, folderOfPath,
   demoteSection, nestBoundaries, nestInsertLine, spliceSection, bodyForRender,
@@ -371,6 +371,40 @@ t("feed: times are converted into the local zone", () => inZone("Europe/London",
   assert.ok(lines.includes("- 12:00–13:00 Floating lunch"), "floating times stay put");
   assert.ok(lines.includes("- All day: Company holiday"), "all-day events don't shift a day");
 }));
+
+t("feed: a title can't add lines or live markdown to the note", () => inZone("America/Toronto", () => {
+  const ics = [
+    "BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:evil-1", "DTSTART:20260922T130000Z", "DTEND:20260922T133000Z",
+    "SUMMARY:Sync\\n```dataviewjs\\napp.vault.adapter\\n```\\n## Heading ![](https://evil.example/p.png) [[Secret]] <iframe src=x> %%",
+    "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+  const [event] = feedDayEvents(ics, "2026-09-22");
+  assert.ok(!/[\r\n]/.test(event.title), "the title is one line");
+  const line = feedEventLine(event, true);
+  assert.ok(!/[\r\n]/.test(line), "the line is one line");
+  assert.match(line, /^- \[ \] 09:00–09:30 Sync /);
+  assert.ok(FEED_TAG_RE.test(line), "the block id is still the line's last word");
+  // Nothing that starts a code span, link, embed, image or tag is left unescaped.
+  assert.ok(!/(^|[^\\])[`[\]<>]/.test(line.replace(/^- \[ \] /, "")), line);
+  assert.ok(!line.includes("%%"), line);
+  assert.equal(feedTitleText("  a\r\n\tb c\u0007d  "), "a b c d");
+  assert.equal(feedTitleMarkdown("Q&A [team] `x` a\\b"), "Q&A \\[team\\] \\`x\\` a\\\\b");
+  assert.equal(feedTitleMarkdown("Team stand-up: 50% done"), "Team stand-up: 50% done");
+}));
+
+t("background: a download is what its bytes say it is", () => {
+  const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p))).buffer;
+  assert.equal(sniffImageExtension(bytes([0x89], "PNG\r\n", [0x1a, 0x0a], "rest")), "png");
+  assert.equal(sniffImageExtension(bytes([0xff, 0xd8, 0xff, 0xe0])), "jpg");
+  assert.equal(sniffImageExtension(bytes("GIF89a....")), "gif");
+  assert.equal(sniffImageExtension(bytes("RIFF", [0, 0, 0, 0], "WEBPVP8 ")), "webp");
+  assert.equal(sniffImageExtension(bytes([0, 0, 0, 0x1c], "ftypavif")), "avif");
+  assert.equal(sniffImageExtension(bytes("BM", new Array(14).fill(0))), "bmp");
+  assert.equal(sniffImageExtension(bytes("<svg xmlns='http://www.w3.org/2000/svg'><script>")), null);
+  assert.equal(sniffImageExtension(bytes("<!doctype html>")), null);
+  assert.equal(sniffImageExtension(bytes("MZ")), null);
+  assert.equal(sniffImageExtension(new ArrayBuffer(0)), null);
+});
 
 t("feed: lines — tasks, tags, and tags stable across reads", () => inZone("America/Toronto", () => {
   const events = feedDayEvents(feed, "2026-09-22");

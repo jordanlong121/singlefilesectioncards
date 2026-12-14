@@ -121,7 +121,7 @@ export function feedEventsByDays(feed: ParsedFeed | string, dayIsos: string[]): 
 	const consider = (event: ICAL.Event, start: ICAL.Time, end: ICAL.Time, recurrence: ICAL.Time | null) => {
 		if (cancelled(event)) return;
 		const key = `${event.uid}|${recurrence ? recurrence.toString() : ""}`;
-		const title = (event.summary || "").trim() || "(no title)";
+		const title = feedTitleText(event.summary) || "(no title)";
 		if (start.isDate) {
 			// All-day: dates, end exclusive; a missing or empty span means the one day.
 			const from = start.toString();
@@ -258,6 +258,30 @@ export function feedEventTag(key: string): string {
 }
 
 /**
+ * An event's title as one line of plain text. The calendar's text is someone else's:
+ * anyone who can put an event on the calendar writes it, and iCal lets a SUMMARY carry
+ * line breaks. Control characters and text-direction overrides go, and every run of whitespace (line breaks
+ * included) becomes one space, so a title can never add lines to the note.
+ */
+export function feedTitleText(summary: string | null | undefined): string {
+	return (summary ?? "")
+		.replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/**
+ * A title made inert for the note: the characters that start a link, an embed, an
+ * image, inline code or HTML are backslash-escaped (they still read as themselves),
+ * and `%%` is split so it can't open a comment that would swallow the line's block id.
+ */
+export function feedTitleMarkdown(title: string): string {
+	return feedTitleText(title)
+		.replace(/[\\`[\]<>]/g, "\\$&")
+		.replace(/%(?=%)/g, "%\\");
+}
+
+/**
  * An event as a line: its time span and title, as a bullet or an open task, tagged
  * with its block id. "09:00–09:30 Stand-up"; "All day: Holiday"; an event that began
  * the day before reads "…–10:00", one that runs on past midnight "22:00–…".
@@ -267,7 +291,7 @@ export function feedEventLine(event: FeedEvent, asTask: boolean): string {
 	if (event.allDay || !event.start || !event.end) when = "All day:";
 	else if (event.end.getTime() === event.start.getTime()) when = hhmm(event.start);
 	else when = `${event.startsBefore ? "…" : hhmm(event.start)}–${event.endsAfter ? "…" : hhmm(event.end)}`;
-	return `${asTask ? "- [ ] " : "- "}${when} ${event.title} ^${feedEventTag(event.key)}`;
+	return `${asTask ? "- [ ] " : "- "}${when} ${feedTitleMarkdown(event.title)} ^${feedEventTag(event.key)}`;
 }
 
 /**

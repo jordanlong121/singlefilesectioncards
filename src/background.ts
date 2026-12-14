@@ -139,20 +139,31 @@ export class BackgroundSuggestModal extends FuzzySuggestModal<TFile> {
 	}
 }
 
-/** The saved extension for each image content type a background download may return. */
-export const IMAGE_TYPE_EXTENSIONS: Record<string, string> = {
-	"image/jpeg": "jpg",
-	"image/png": "png",
-	"image/gif": "gif",
-	"image/webp": "webp",
-	"image/avif": "avif",
-	"image/bmp": "bmp",
-};
+/** The largest download kept as a background. */
+export const BACKGROUND_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * The image format a file's first bytes declare, as a file extension — or null when
+ * they aren't one of the raster formats a background can be. The server's
+ * Content-Type and the URL's ending are only claims; this is what gets written.
+ */
+export function sniffImageExtension(buffer: ArrayBuffer): string | null {
+	const b = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 32));
+	const at = (offset: number, text: string) => b.length >= offset + text.length && [...text].every((c, i) => b[offset + i] === c.charCodeAt(0));
+	if (b.length >= 8 && b[0] === 0x89 && at(1, "PNG\r\n") && b[6] === 0x1a && b[7] === 0x0a) return "png";
+	if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+	if (at(0, "GIF87a") || at(0, "GIF89a")) return "gif";
+	if (at(0, "RIFF") && at(8, "WEBP")) return "webp";
+	if (at(4, "ftypavif") || at(4, "ftypavis")) return "avif";
+	if (at(0, "BM") && b.length >= 14) return "bmp";
+	return null;
+}
 
 /**
  * Background from the internet: the image at a user-given URL is downloaded ONCE
- * into the vault's attachment folder and used from there — the plugin's only
- * network use, and only ever at the user's explicit request.
+ * into the vault's attachment folder and used from there, only ever at the user's
+ * explicit request. Only a file whose bytes are a raster image, within the size
+ * limit, is written.
  */
 export class DownloadBackgroundModal extends Modal {
 	private readonly notePath: string;
@@ -194,20 +205,17 @@ export class DownloadBackgroundModal extends Modal {
 		button.disabled = true;
 		button.setText("Downloading…");
 		try {
-			const res = await requestUrl({ url });
-			const type =
-				Object.entries(res.headers)
-					.find(([k]) => k.toLowerCase() === "content-type")?.[1]
-					?.split(";")[0]
-					.trim()
-					.toLowerCase() ?? "";
-			if (type && !type.startsWith("image/")) {
-				new Notice("That URL didn't return an image.");
+			if (!/^https?:\/\//i.test(url)) {
+				new Notice("Enter the image's full web address.");
 				return;
 			}
-			const ext =
-				IMAGE_TYPE_EXTENSIONS[type] ??
-				/\.(png|jpe?g|gif|webp|avif|bmp)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase().replace("jpeg", "jpg");
+			const res = await requestUrl({ url });
+			if (res.arrayBuffer.byteLength > BACKGROUND_MAX_BYTES) {
+				new Notice("That image is too large to use as a background.");
+				return;
+			}
+			// What the bytes are, not what the server or the URL says they are.
+			const ext = sniffImageExtension(res.arrayBuffer);
 			if (!ext) {
 				new Notice("That URL didn't return an image.");
 				return;

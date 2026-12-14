@@ -351,7 +351,8 @@ The Rolodex with its tabs down the right edge, like a binder's inserts.
 
 ### Links
 
-The canvas for the note's web links: placed tiles show a live page preview.
+The canvas for the note's web links: placed tiles show a live page preview. A preview is the
+real page, loaded from its site when the tile is on screen (see [Network use](#the-menu-and-per-note-backgrounds)).
 
 ![Links](screenshots/links.png)
 
@@ -651,10 +652,21 @@ Background edits the Deck's own backdrop.
 (downloaded once into the attachment folder) — or a generated gradient, with live sliders for
 transparency, brightness, and saturation, all remembered per note.
 
-**Network use.** The plugin goes online for two things only: downloading a background image
-from a URL (once, when you pick one), and fetching a note's [calendar feed](#calendar-feeds)
-from the address you gave it (when you update a day — or when the note opens, if you turn that
-on). Nothing is sent anywhere else, and everything else works fully offline.
+**Network use.** The plugin goes online only for what you point it at:
+
+- **Background from a URL** — downloaded once, when you pick it, and kept only if it really is
+  an image (PNG, JPEG, GIF, WebP, AVIF or BMP, up to 25 MB).
+- **A note's [calendar feed](#calendar-feeds)** — fetched from the address you gave it when you
+  update a day, or when the note opens if you turn that on.
+- **The [Links](#links) canvas** — each link you place on it is a live preview: the page itself,
+  loaded in a sandboxed frame, scripts and all. The site sees the visit (your IP address, and
+  any cookies it set in Obsidian before) every time the canvas shows that tile, just as if you
+  had opened it in a browser. Links still in the tray load nothing.
+- **Web images and videos in the note** — the [Images](#images) canvas shows them from where
+  they live, as Obsidian's own reading view does, and copying one fetches it again.
+
+The plugin sends nothing of its own — no telemetry, no account — and everything else works
+fully offline.
 
 ## Style Settings
 
@@ -819,7 +831,15 @@ opens.
 or tasks. An update replaces the feed's lines and leaves anything you wrote there yourself.
 
 **The address is private.** It's kept in the plugin's data, not in the note. A secret address
-lets anyone who has it read the calendar, so treat it like a password.
+lets anyone who has it read the calendar, so treat it like a password. It is stored as plain
+text in `.obsidian/plugins/single-file-section-cards/data.json`, so it goes wherever that file
+goes: a synced vault, a git repository, a zipped copy you hand to someone. Remove the feed
+(☰ → **Calendar feed…**) before sharing a vault, and if an address does get out, reset it in
+the calendar's own settings.
+
+**Event titles are treated as text.** Whoever can put an event on the calendar chooses its
+title, so a title is written as one plain line: line breaks are dropped and the characters that
+would start a link, an embed, an image, code or HTML are escaped.
 
 ## Usage
 
