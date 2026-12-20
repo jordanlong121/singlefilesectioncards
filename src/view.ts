@@ -20,7 +20,8 @@ import {
 	type ViewStateResult,
 } from "obsidian";
 import { createEmbeddedEditor, type EmbeddedEditor } from "../editor-embed";
-import { renderDashboard, type DashContext } from "./dashrender";
+import { type DashContext } from "./dashrender";
+import { renderHeatmap, type HeatmapHost } from "./heatrender";
 import { fastIcon } from "./icons";
 import { GROUP_BY_ICONS, DECK_SORT_ICONS, LAYOUT_ICONS, DECK_BACKGROUND_KEY,
 	VIEW_TYPE_SECTION_CARDS,
@@ -42,9 +43,6 @@ import { GROUP_BY_ICONS, DECK_SORT_ICONS, LAYOUT_ICONS, DECK_BACKGROUND_KEY,
 	GROUP_BY_LABELS,
 	CalendarRange,
 	CALENDAR_RANGE_OPTIONS,
-	HEAT_RANGE_OPTIONS,
-	HEAT_METRIC_OPTIONS,
-	type HeatMetric,
 	CALENDAR_RANGE_ICONS,
 	CARD_COLORS,
 	DEFAULT_SETTINGS,
@@ -89,21 +87,11 @@ import {
 	isTodayTitle,
 	titleToIso,
 	retitledDateTitle,
-	heatmapDays,
-	heatmapCompletions,
 	shiftIso,
 	calendarRangeDays,
 	calendarRangeStep,
 	isWeekendIso,
 	clampIso,
-	heatmapStreaks,
-	heatValue,
-	heatLevel,
-	heatmapTags,
-	heatRangeSpan,
-	shiftHeatAnchor,
-	heatRangeLabel,
-	type HeatDay,
 	dateHeadingCounts,
 	bestDateLevel,
 } from "./dates";
@@ -601,10 +589,6 @@ export class SectionCardsView extends ItemView {
 	 * Unset until the first render picks one (today, pulled into the note's span).
 	 * Session state: where you were looking isn't part of the note's remembered view. */
 	private calendarAnchor: string | null = null;
-	/** Heatmap: a day inside the year, quarter, or month on show (null = today's). */
-	private heatAnchor: string | null = null;
-	/** Heatmap: takes down the open hover preview and its rendered markdown. */
-	private heatPreviewClose: (() => void) | null = null;
 	/** Set while the today-card jump may still need re-aiming after deferred bodies land. */
 	private todayJumpPending = false;
 	/** Set by a layout switch on a dated note: the next render centres today's card
@@ -834,7 +818,6 @@ export class SectionCardsView extends ItemView {
 		this.sectionsReversed = resolved.sectionsReversed ?? false;
 		this.calendarRange = resolved.calendarRange ?? "month";
 		this.calendarAnchor = null; // another note, another span: the anchor is re-picked
-		this.heatAnchor = null;
 	}
 
 	/** Take up the note's remembered view again and show it — after an undo or redo
@@ -899,16 +882,16 @@ export class SectionCardsView extends ItemView {
 		return this.layout === "table" || this.layout === "tree";
 	}
 
-	/** Table, Tree, and the Dashboard draw from the whole note, not a wall of cards:
-	 * the level bar and Hide future / past dates have nothing to act on there. */
+	/** Table and Tree draw from the whole note, not a wall of cards: the level bar and
+	 * Hide future / past dates have nothing to act on there. */
 	private isWholeNoteLayout(): boolean {
-		return this.isOutlineLayout() || this.layout === "dashboard";
+		return this.isOutlineLayout();
 	}
 
-	/** Calendar and Heatmap both place by date headings: they borrow the note's date
-	 * level, need the Dates checkbox, and grey out in notes with no date headings. */
+	/** The Calendar places by date headings: it borrows the note's date level, needs
+	 * the Dates checkbox, and greys out in notes with no date headings. */
 	private isDateLayout(): boolean {
-		return this.layout === "calendar" || this.layout === "heatmap";
+		return this.layout === "calendar";
 	}
 
 	/** Where Hide future / past dates applies: the wall layouts. Not the Calendar and
@@ -1470,7 +1453,7 @@ export class SectionCardsView extends ItemView {
 			// and the layouts switched off for this note.
 			while (
 				next !== this.layout &&
-				(((next === "calendar" || next === "heatmap") && !this.calendarSelectable()) || !this.layoutEnabled(next))
+				((next === "calendar" && !this.calendarSelectable()) || !this.layoutEnabled(next))
 			) {
 				next = step(next);
 			}
@@ -1938,10 +1921,12 @@ export class SectionCardsView extends ItemView {
 		return ["is-layout-rolodex", "is-layout-binder", "is-layout-planner", "is-layout-table", "is-layout-tree", "is-cal-week", "is-cal-2weeks", "is-cal-day"].some((cls) => c.hasClass(cls));
 	}
 
-	/** A fixed pane scrolled by anything is put back at the top, toolbar showing. */
+	/** A fixed pane scrolled by anything is put back at the top, toolbar showing. The
+	 * class check goes first: reading scrollTop forces a layout of the whole pane, which
+	 * after a layout switch to a wall of cards cost as much as rendering them. */
 	private pinPaneScroll(): void {
 		const c = this.contentEl;
-		if ((c.scrollTop !== 0 || c.scrollLeft !== 0) && this.isFixedPane()) {
+		if (this.isFixedPane() && (c.scrollTop !== 0 || c.scrollLeft !== 0)) {
 			c.scrollTop = 0;
 			c.scrollLeft = 0;
 		}
@@ -1962,8 +1947,6 @@ export class SectionCardsView extends ItemView {
 			"images",
 			"links",
 			"calendar",
-			"heatmap",
-			"dashboard",
 			"rolodex",
 			"planner",
 			"binder",
@@ -2014,11 +1997,14 @@ export class SectionCardsView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		if (this.fitToolbarFrame !== null) {
+			this.contentEl.win.cancelAnimationFrame(this.fitToolbarFrame);
+			this.fitToolbarFrame = null;
+		}
 		this.feedIndicatorEl?.remove(); // it lives on the leaf, outside the content
 		this.feedIndicatorEl = null;
 		this.removeDropBar(); // it lives on the document, outside the view
 		this.imageLightboxClose?.(); // its Escape listener lives on the document
-		this.heatPreviewClose?.(); // the hover preview floats on the document body
 		if (this.autosaveTimer !== null) {
 			window.clearInterval(this.autosaveTimer);
 			this.autosaveTimer = null;
@@ -2370,7 +2356,8 @@ export class SectionCardsView extends ItemView {
 		const btn = card.querySelector<HTMLElement>(".section-card-collapse");
 		if (!btn) return;
 		fastIcon(btn, collapsed ? "chevron-down" : "chevron-up");
-		btn.setAttr("aria-label", collapsed ? "Expand this card" : "Collapse this card");
+		const label = collapsed ? "Expand this card" : "Collapse this card";
+		if (btn.getAttribute("aria-label") !== label) btn.setAttr("aria-label", label);
 	}
 
 	// ---------- multi-select and keyboard focus ----------
@@ -4149,8 +4136,10 @@ export class SectionCardsView extends ItemView {
 		);
 		const heights = cards.map((card) => card.getBoundingClientRect().height);
 		cards.forEach((card, i) => {
-			const span = Math.max(1, Math.ceil((heights[i] + cardGap) / (rowHeight + gap)));
-			card.setCssStyles({ gridRowEnd: `span ${span}` });
+			const span = `span ${Math.max(1, Math.ceil((heights[i] + cardGap) / (rowHeight + gap)))}`;
+			// Rewriting an unchanged span still invalidates the card's layout: a repack
+			// where nothing moved (most of them) would lay out the wall again.
+			if (card.style.gridRowEnd !== span) card.setCssStyles({ gridRowEnd: span });
 		});
 	}
 
@@ -5368,7 +5357,7 @@ export class SectionCardsView extends ItemView {
 					return [
 						...LAYOUT_OPTIONS.filter(([value]) => this.layoutEnabled(value)).map((entry): PickerOption => {
 							const [value, label, hint] = entry;
-							const needsDates = (value === "calendar" || value === "heatmap") && !dated && value !== this.layout;
+							const needsDates = value === "calendar" && !dated && value !== this.layout;
 							return {
 								value,
 								label,
@@ -5471,7 +5460,7 @@ export class SectionCardsView extends ItemView {
 				},
 			});
 			this.addHelpButton(right);
-			this.fitToolbar();
+			this.queueFitToolbar();
 			return;
 		}
 
@@ -5818,7 +5807,7 @@ export class SectionCardsView extends ItemView {
 		this.syncDashSidebarButton();
 
 		this.addHelpButton(right);
-		this.fitToolbar();
+		this.queueFitToolbar();
 	}
 
 	/**
@@ -5827,6 +5816,24 @@ export class SectionCardsView extends ItemView {
 	 * say what they are), then the layout and level pickers' too; only past that does
 	 * it pan sideways. Rechecked whenever the bar is rebuilt or the pane resizes.
 	 */
+	/** Pending queueFitToolbar frame, if any. */
+	private fitToolbarFrame: number | null = null;
+
+	/**
+	 * Fit the toolbar just before the next paint, once however many rebuilds asked.
+	 * Measuring it right away, mid-render, forced a layout of the whole pane while the
+	 * cards were still changing — on a big note that cost as much as the render — and
+	 * the browser then laid it all out again for the paint. Before the paint there is
+	 * nothing left to change, so the one layout serves both.
+	 */
+	private queueFitToolbar(): void {
+		if (this.fitToolbarFrame !== null) return;
+		this.fitToolbarFrame = this.contentEl.win.requestAnimationFrame(() => {
+			this.fitToolbarFrame = null;
+			this.fitToolbar();
+		});
+	}
+
 	private fitToolbar(): void {
 		const bar = this.toolbarEl;
 		if (!bar) return;
@@ -5888,12 +5895,12 @@ export class SectionCardsView extends ItemView {
 			onPick: (value) => void this.changeHeadingLevel(Number(value)),
 		});
 		if (this.isDateLayout()) {
-			const hint = "The Calendar and Heatmap follow the note's date-heading level";
+			const hint = "The Calendar follows the note's date-heading level";
 			btn.toggleAttribute("disabled", true);
 			btn.setAttr("aria-label", hint);
 			host.setAttr("aria-label", hint);
 		}
-		this.fitToolbar();
+		this.queueFitToolbar();
 	}
 
 	/** Whether a plain-key view shortcut may run: no card editor open, and the key
@@ -6967,7 +6974,7 @@ export class SectionCardsView extends ItemView {
 						.setTitle(label)
 						.setChecked(this.layout === value)
 						.setDisabled(
-							(value === "calendar" || value === "heatmap") && this.layout !== value && !this.calendarSelectable(),
+							value === "calendar" && this.layout !== value && !this.calendarSelectable(),
 						)
 						.onClick((evt) => choose(evt, value));
 					// The Calendar's ranges sit under it, in a submenu (only where it can show).
@@ -7705,7 +7712,6 @@ export class SectionCardsView extends ItemView {
 
 		this.staleFromDisk = false;
 		this.closeMaximized();
-		this.heatPreviewClose?.();
 		const gen = ++this.renderGeneration;
 
 		const file = this.getFile();
@@ -7842,12 +7848,12 @@ export class SectionCardsView extends ItemView {
 		this.starBtn?.toggleClass("is-hidden", !this.hasStars);
 		this.starBtn?.toggleClass("is-active", this.starredOnly);
 
-		// The date layouts only mean something on a dated note: without the Dates
+		// The Calendar only means something on a dated note: without the Dates
 		// checkbox there is nothing to place, so say so instead of guessing.
 		const calendar = this.layout === "calendar";
 		if (this.isDateLayout() && !this.containsDates) {
 			this.showEmpty(
-				`The ${calendar ? "Calendar" : "Heatmap"} layout needs date headings.`,
+				"The Calendar layout needs date headings.",
 				"Turn on the toolbar's Dates checkbox, or pick another layout.",
 			);
 			return;
@@ -7856,18 +7862,6 @@ export class SectionCardsView extends ItemView {
 		// Table and Tree draw the note's whole outline — no cards.
 		if (this.isOutlineLayout()) {
 			this.renderOutlineLayout(file, lines);
-			return;
-		}
-
-		// The Dashboard summarises the whole note — no cards.
-		if (this.layout === "dashboard") {
-			this.renderDashboardLayout(file, lines, sections, cardFormat, detect);
-			return;
-		}
-
-		// The Heatmap renders day cells straight from the sections — no cards.
-		if (this.layout === "heatmap") {
-			this.renderHeatmapLayout(file, sections, cardFormat, detect);
 			return;
 		}
 
@@ -10501,12 +10495,6 @@ export class SectionCardsView extends ItemView {
 		}
 	}
 
-	/**
-	 * The Heatmap layout's render pass: a year-at-a-glance activity graph of the
-	 * dated cards — one cell per day in week columns, shaded by how many tasks the
-	 * day finished — with streak stats above and a shade legend below. A filled cell
-	 * opens its section in the note; an empty one offers to create the day's card.
-	 */
 	// ---------- Table and Tree: the note's outline, every heading at once ----------
 
 	private renderOutlineLayout(file: TFile, lines: string[]): void {
@@ -11005,30 +10993,11 @@ export class SectionCardsView extends ItemView {
 		});
 	}
 
-	/**
-	 * The Dashboard layout: the note at a glance — tiles for its size, tasks, and links;
-	 * the tasks that need attention (tick them here); the busiest and longest cards;
-	 * the outline by level; its tags; and, on a dated note, its days and streak.
-	 * Rows open the note at their line; a tag shows the Grid filtered to it.
-	 */
-	private renderDashboardLayout(file: TFile, lines: string[], sections: Section[], format: string, detect: string): void {
-		this.clearAllCards();
-		this.clearHierarchy();
-		this.pendingEditHeading = null;
-		this.pendingMaximizeHeading = null;
-		this.gridEl.appendChild(this.canvasExtentEl); // clearAllCards emptied the grid
-
-		renderDashboard(this.gridEl, this.dashContext(file, lines, sections, format, detect, false));
-
-		this.rememberView();
-		this.syncLeafTitle();
-	}
-
-	/** What the Dashboard draws from, and what its clicks do in this view. The
-	 * Dashboard layout has no cards, so a level or a tag switches to the Grid; the
-	 * sidebar keeps the layout showing where that layout has cards to filter. */
+	/** What the dashboard sidebar draws from, and what its clicks do in this view: a
+	 * level or a tag acts on the layout showing where it has cards to filter, and
+	 * switches to the Grid where it doesn't. */
 	private dashContext(file: TFile, lines: string[], sections: Section[], format: string, detect: string, vertical: boolean): DashContext {
-		const cardsShowing = () => this.layout !== "dashboard" && !this.isOutlineLayout() && !this.isDateLayout() && this.layout !== "images" && this.layout !== "links";
+		const cardsShowing = () => !this.isOutlineLayout() && !this.isDateLayout() && this.layout !== "images" && this.layout !== "links";
 		return {
 			file,
 			lines,
@@ -11043,6 +11012,7 @@ export class SectionCardsView extends ItemView {
 			showLayout: (layout) => {
 				if (layout !== this.layout) this.setLayout(layout);
 			},
+			showHeatmap: () => void this.plugin.showSidebarHeatmap(this),
 			showLevel: (level) => {
 				if (vertical && cardsShowing()) {
 					if (level !== this.headingLevel) void this.changeHeadingLevel(level);
@@ -11088,275 +11058,67 @@ export class SectionCardsView extends ItemView {
 		return ctx;
 	}
 
-	private renderHeatmapLayout(file: TFile, sections: Section[], format: string, detect: string): void {
-		this.clearAllCards();
-		this.clearHierarchy();
-		this.heatPreviewClose?.();
-		this.jumpDateWrap?.toggleClass("is-hidden", true);
-		this.starBtn?.toggleClass("is-hidden", true);
-		this.pendingEditHeading = null;
-		this.pendingMaximizeHeading = null;
-		this.gridEl.appendChild(this.canvasExtentEl); // clearAllCards emptied the grid
-
-		const days = heatmapDays(sections, format, detect);
-		if (!days.size) {
-			const empty = this.gridEl.createDiv({ cls: "section-cards-empty" });
-			empty.createEl("p", { text: `No date headings found in ${file.basename}.` });
-			empty.createEl("p", { text: "Days whose headings name a date, like 2026-08-26, each get a cell." });
-			this.rememberView();
-			return;
-		}
-
-		const options = this.plugin.getHeatmapOptions(file.path);
-		const tags = heatmapTags(days.values());
-		// A remembered tag the note no longer uses falls back to its most used one.
-		if (options.metric === "tag" && !tags.includes(options.tag)) options.tag = tags[0] ?? "";
-		const save = (next: Partial<typeof options>) => {
-			void this.plugin.setHeatmapOptions(file.path, { ...options, ...next }, this.viewSettings()).then(() => this.refresh());
+	/** The parts of a Heatmap host every drawer shares: this view's note, its remembered
+	 * options, and a click opening (or creating) a day's card in it. */
+	private heatmapHostBase(
+		file: TFile,
+		sections: Section[],
+		format: string,
+		detect: string,
+		preview: { close: (() => void) | null },
+	): Omit<HeatmapHost, "save" | "anchor" | "setAnchor"> {
+		return {
+			app: this.app,
+			owner: this,
+			file,
+			sections,
+			format,
+			detect,
+			weekStart: this.plugin.settings.weekStart,
+			options: this.plugin.getHeatmapOptions(file.path),
+			open: (headingLine) => void this.plugin.revealSection(file, headingLine),
+			create: (iso) => this.promptCreateDateCard(iso),
+			preview,
 		};
-
-		// "Tasks completion date" shades the day in a task's ✅ date, not its card's —
-		// so a day can count with no card of its own, and the span stretches to cover it.
-		const byDone = options.metric === "completed";
-		const completions = byDone ? heatmapCompletions(sections) : new Map<string, number>();
-
-		const todayIso = mo().format("YYYY-MM-DD");
-		const isos = [...days.keys()].sort();
-		const shadedIsos = byDone ? [...new Set([...isos, ...completions.keys()])].sort() : isos;
-		const firstIso = shadedIsos[0];
-		const lastIso = shadedIsos[shadedIsos.length - 1] > todayIso ? shadedIsos[shadedIsos.length - 1] : todayIso;
-		const anchor = this.heatAnchor ?? todayIso;
-		const { start: first, end: last } = heatRangeSpan(options.range, anchor, firstIso, lastIso);
-		const inSpan = isos.filter((iso) => iso >= first && iso <= last);
-		const shadedInSpan = shadedIsos.filter((iso) => iso >= first && iso <= last);
-		const valueOn = (iso: string, day: HeatDay | undefined): number =>
-			byDone ? (completions.get(iso) ?? 0) : day ? heatValue(day, options.metric, options.tag) : 0;
-
-		let total = 0;
-		let openTotal = 0;
-		let maxValue = 1;
-		let best: { iso: string; value: number } | null = null;
-		for (const iso of shadedInSpan) {
-			const day = days.get(iso);
-			const v = valueOn(iso, day);
-			total += v;
-			openTotal += day?.open ?? 0;
-			if (v > maxValue) maxValue = v;
-			if (v > 0 && (!best || v > best.value)) best = { iso, value: v };
-		}
-
-		const wrap = this.gridEl.createDiv({ cls: `sc-heat-wrap is-range-${options.range}` });
-
-		// Controls: the span (with arrows through its periods), then what shades a day.
-		const controls = wrap.createDiv({ cls: "sc-heat-controls" });
-		const ranges = controls.createDiv({ cls: "sc-heat-ranges", attr: { role: "group", "aria-label": "Heatmap span" } });
-		for (const [range, label] of HEAT_RANGE_OPTIONS) {
-			const btn = ranges.createEl("button", { cls: "sc-heat-range", text: label });
-			btn.toggleClass("is-active", range === options.range);
-			btn.setAttr("aria-pressed", String(range === options.range));
-			btn.addEventListener("click", () => {
-				if (range === options.range) return;
-				this.heatAnchor = null; // a new span opens on the period holding today
-				save({ range });
-			});
-		}
-		if (options.range !== "all") {
-			const nav = controls.createDiv({ cls: "sc-heat-nav" });
-			const step = (delta: number) => {
-				this.heatAnchor = shiftHeatAnchor(anchor, options.range, delta);
-				void this.refresh();
-			};
-			const back = nav.createEl("button", { cls: "clickable-icon sc-heat-step", attr: { "aria-label": "Previous" } });
-			fastIcon(back, "chevron-left");
-			back.addEventListener("click", () => step(-1));
-			nav.createSpan({ cls: "sc-heat-period", text: heatRangeLabel(options.range, anchor) });
-			const fwd = nav.createEl("button", { cls: "clickable-icon sc-heat-step", attr: { "aria-label": "Next" } });
-			fastIcon(fwd, "chevron-right");
-			fwd.addEventListener("click", () => step(1));
-			const { start: todayStart } = heatRangeSpan(options.range, todayIso, firstIso, lastIso);
-			if (todayStart !== first) {
-				const now = nav.createEl("button", { cls: "sc-heat-today", text: "Today" });
-				now.addEventListener("click", () => {
-					this.heatAnchor = null;
-					void this.refresh();
-				});
-			}
-		}
-		const metricWrap = controls.createDiv({ cls: "sc-heat-metric" });
-		const metricSelect = metricWrap.createEl("select", { cls: "dropdown", attr: { "aria-label": "What shades a day" } });
-		for (const [metric, label] of HEAT_METRIC_OPTIONS) {
-			if (metric === "tag" && !tags.length) continue;
-			metricSelect.createEl("option", { value: metric, text: label });
-		}
-		metricSelect.value = options.metric === "tag" && !tags.length ? "done" : options.metric;
-		metricSelect.addEventListener("change", () => save({ metric: metricSelect.value as HeatMetric, tag: options.tag || tags[0] || "" }));
-		if (options.metric === "tag" && tags.length) {
-			const tagSelect = metricWrap.createEl("select", { cls: "dropdown", attr: { "aria-label": "Tag" } });
-			for (const tag of tags) tagSelect.createEl("option", { value: tag, text: `#${tag}` });
-			tagSelect.value = options.tag;
-			tagSelect.addEventListener("change", () => save({ tag: tagSelect.value }));
-		}
-
-		// Stats for the span on show; the current streak is always as of today.
-		const metricNoun = (n: number): string => {
-			if (options.metric === "words") return n === 1 ? "word" : "words";
-			if (options.metric === "tag") return `× #${options.tag}`;
-			if (options.metric === "tasks") return n === 1 ? "task" : "tasks";
-			if (byDone) return n === 1 ? "task completed" : "tasks completed";
-			return n === 1 ? "task done" : "tasks done";
-		};
-		const stats = wrap.createDiv({ cls: "sc-heat-stats" });
-		const stat = (shown: string, label: string, hint?: string) => {
-			const box = stats.createDiv({ cls: "sc-heat-stat" });
-			box.createDiv({ cls: "sc-heat-stat-value", text: shown });
-			box.createDiv({ cls: "sc-heat-stat-label", text: label });
-			if (hint) box.setAttr("title", hint);
-		};
-		const streakAll = heatmapStreaks(isos, todayIso);
-		const streakSpan = heatmapStreaks(inSpan, todayIso);
-		stat(String(streakAll.current), "day streak");
-		stat(String(streakSpan.longest), options.range === "all" ? "longest streak" : "longest in span");
-		stat(String(inSpan.length), inSpan.length === 1 ? "day with a card" : "days with cards");
-		stat(total.toLocaleString(), metricNoun(total));
-		if (byDone) {
-			// Completions don't need a card, so the average is over the days that have some.
-			const active = shadedInSpan.filter((iso) => (completions.get(iso) ?? 0) > 0).length;
-			if (active) {
-				const avg = total / active;
-				stat(avg >= 10 ? String(Math.round(avg)) : avg.toFixed(1), "per day with completions");
-			}
-		} else if (inSpan.length) {
-			const avg = total / inSpan.length;
-			stat(avg >= 10 ? String(Math.round(avg)) : avg.toFixed(1), "per day with a card");
-		}
-		if (best) stat(best.value.toLocaleString(), "best day", `${best.iso}: ${best.value.toLocaleString()} ${metricNoun(best.value)}`);
-		if (openTotal && (options.metric === "done" || options.metric === "tasks" || byDone)) stat(String(openTotal), "still open");
-
-		// Week columns from the span's first week through its last. Same week-start
-		// rule as the Calendar: the setting first, the locale otherwise.
-		const locale = moment as unknown as {
-			weekdaysShort: (localeSorted: boolean) => string[];
-			localeData: () => { firstDayOfWeek: () => number };
-		};
-		const weekStartSetting = this.plugin.settings.weekStart;
-		const firstDow =
-			weekStartSetting === "sunday" ? 0 : weekStartSetting === "monday" ? 1 : locale.localeData().firstDayOfWeek();
-		const names = locale.weekdaysShort(false);
-		let cursor = first;
-		while (new Date(`${cursor}T00:00:00Z`).getUTCDay() !== firstDow) cursor = shiftIso(cursor, -1);
-
-		const scroll = wrap.createDiv({ cls: "sc-heat-scroll" });
-		const graph = scroll.createDiv({ cls: "sc-heat-graph" });
-		const dowCol = graph.createDiv({ cls: "sc-heat-week sc-heat-dows" });
-		dowCol.createDiv({ cls: "sc-heat-mlabel" });
-		// The bigger cells of a month or quarter have room for every weekday's name.
-		const everyName = options.range === "month" || options.range === "quarter";
-		for (let i = 0; i < 7; i++) {
-			dowCol.createDiv({ cls: "sc-heat-dow", text: everyName || i % 2 === 1 ? names[(firstDow + i) % 7] : "" });
-		}
-
-		let lastMonth = "";
-		while (cursor <= last) {
-			const week = graph.createDiv({ cls: "sc-heat-week" });
-			// The label reads from the week's first REAL day — lead-in pads would
-			// otherwise stamp the previous month on the first column.
-			const month = mo(cursor < first ? first : cursor, "YYYY-MM-DD").format("MMM");
-			week.createDiv({ cls: "sc-heat-mlabel", text: month !== lastMonth ? month : "" });
-			lastMonth = month;
-			for (let i = 0; i < 7; i++) {
-				const iso = cursor;
-				cursor = shiftIso(cursor, 1);
-				const cell = week.createDiv({ cls: "sc-heat-cell" });
-				if (iso < first || iso > last) {
-					cell.addClass("is-pad");
-					continue;
-				}
-				const day = days.get(iso);
-				const v = valueOn(iso, day);
-				// A day with completions but no card still shades: the count is the day's own.
-				cell.addClass(`lv${heatLevel(day ?? (v > 0 ? {} : undefined), v, maxValue)}`);
-				if (iso === todayIso) cell.addClass("is-today");
-				if (iso > todayIso && !day && !v) cell.addClass("is-future");
-				if (options.range === "month") cell.createSpan({ cls: "sc-heat-daynum", text: String(Number(iso.slice(8))) });
-				const completedNote = byDone ? `${v} ${v === 1 ? "task" : "tasks"} completed` : "";
-				const summary = day
-					? `${iso} — ${byDone ? `${completedNote}; card: ` : ""}${day.done} done, ${day.open} open, ${day.words} ${day.words === 1 ? "word" : "words"}` +
-						(options.metric === "tag" ? `, ${v} × #${options.tag}` : "")
-					: `${iso} — ${byDone && v ? `${completedNote}, ` : ""}no card (click to create one)`;
-				cell.setAttr("aria-label", summary);
-				cell.addEventListener("click", () => {
-					this.heatPreviewClose?.();
-					if (day) void this.plugin.revealSection(file, day.headingLine);
-					else this.promptCreateDateCard(iso);
-				});
-				if (day) this.bindHeatPreview(cell, file, day);
-				else cell.setAttr("title", summary);
-			}
-		}
-
-		const legend = wrap.createDiv({ cls: "sc-heat-legend" });
-		legend.createSpan({ text: "Less" });
-		for (let level = 0; level <= 4; level++) legend.createDiv({ cls: `sc-heat-cell lv${level}` });
-		legend.createSpan({ text: "More" });
-
-		// A graph wider than the pane (a phone, a long note) opens at its recent end —
-		// today is what the streak-watcher came for, not last January.
-		scroll.scrollLeft = scroll.scrollWidth;
-
-		this.rememberView();
-		this.syncLeafTitle();
 	}
 
 	/**
-	 * Heatmap: hovering a day with a card floats a preview of its text beside the cell —
-	 * the tallies up top, the markdown rendered beneath. One at a time; leaving the cell
-	 * (or the layout) takes it down, and its rendered markdown unloads with it.
+	 * The dashboard sidebar's Heatmap of this view's note: read fresh from the vault,
+	 * at the note's date-heading level (as the Calendar does), drawn into `el`.
+	 * The sidebar keeps its own period on show; the span, shading, and tag are the
+	 * note's, shared with the layout. Says what it drew: "none" when there's no note
+	 * (the Deck), "undated" when the note has no date headings.
 	 */
-	private bindHeatPreview(cell: HTMLElement, file: TFile, day: HeatDay): void {
-		let timer: number | null = null;
-		const show = () => {
-			this.heatPreviewClose?.();
-			const doc = cell.doc;
-			const pop = doc.body.createDiv({ cls: "sc-heat-preview popover" });
-			const head = pop.createDiv({ cls: "sc-heat-preview-head" });
-			head.createDiv({ cls: "sc-heat-preview-title", text: day.title });
-			head.createDiv({
-				cls: "sc-heat-preview-meta",
-				text: `${day.done} done · ${day.open} open · ${day.words.toLocaleString()} ${day.words === 1 ? "word" : "words"}`,
+	async sidebarHeatmap(side: {
+		owner: Component;
+		anchor: string | null;
+		setAnchor: (anchor: string | null, redraw?: boolean) => void;
+		redraw: () => void;
+		preview: { close: (() => void) | null };
+	}): Promise<((el: HTMLElement) => void) | "none" | "undated"> {
+		const file = this.dashboardFile();
+		if (!file) return "none";
+		const content = await this.app.vault.cachedRead(file);
+		const lines = content.split(/\r?\n/);
+		const format = this.plugin.getNewCardFormat(file.path);
+		const detect = this.plugin.settings.dateDetectFormat;
+		const counts = dateHeadingCounts(lines, format, detect);
+		const level = bestDateLevel(counts);
+		if (!level || this.plugin.getContainsDates(file.path) === false) return "undated";
+		const sections = parseCards(lines, level, this.plugin.unfiledTitle(), this.plugin.propertiesTitle());
+		return (el) => {
+			renderHeatmap(el, {
+				...this.heatmapHostBase(file, sections, format, detect, side.preview),
+				owner: side.owner,
+				save: (options) => {
+					void this.plugin.setHeatmapOptions(file.path, options, this.viewSettings()).then(() => {
+						side.redraw();
+					});
+				},
+				anchor: side.anchor,
+				setAnchor: side.setAnchor,
 			});
-			const body = pop.createDiv({ cls: "sc-heat-preview-body markdown-rendered" });
-			const scope = new Component();
-			this.addChild(scope);
-			const text = day.body.trim();
-			if (text) void MarkdownRenderer.render(this.app, bodyForRender(text), body, file.path, scope);
-			else body.createDiv({ cls: "sc-heat-preview-empty", text: "Nothing written yet." });
-			// Beside the cell, flipped to the other side or above when it would run off-screen.
-			const rect = cell.getBoundingClientRect();
-			const win = cell.win;
-			const width = Math.min(340, win.innerWidth - 16);
-			let left = rect.right + 8;
-			if (left + width > win.innerWidth - 8) left = Math.max(8, rect.left - width - 8);
-			pop.setCssStyles({ left: `${left}px`, top: `${Math.max(8, rect.top - 8)}px`, width: `${width}px` });
-			const fit = () => {
-				const h = pop.offsetHeight;
-				if (rect.top - 8 + h > win.innerHeight - 8) pop.setCssStyles({ top: `${Math.max(8, win.innerHeight - 8 - h)}px` });
-			};
-			win.requestAnimationFrame(fit);
-			this.heatPreviewClose = () => {
-				this.removeChild(scope);
-				pop.remove();
-				this.heatPreviewClose = null;
-			};
 		};
-		cell.addEventListener("mouseenter", () => {
-			if (timer !== null) cell.win.clearTimeout(timer);
-			timer = cell.win.setTimeout(show, 300);
-		});
-		cell.addEventListener("mouseleave", () => {
-			if (timer !== null) cell.win.clearTimeout(timer);
-			timer = null;
-			this.heatPreviewClose?.();
-		});
 	}
 
 	/** Apply the zoom factor: cards, extent marker, preview and dots all ride the var. */

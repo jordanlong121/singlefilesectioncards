@@ -4,12 +4,12 @@
 // compare. Anything a previous layout leaves behind — elements, classes on the view,
 // toolbar controls shown or hidden, popovers on the body — shows up as a difference.
 //   node tools/layout-switch-test.mjs                      → both default notes, every pair
-//   NOTES="Handbook.md" ONLY=dashboard,grid node tools/layout-switch-test.mjs
+//   NOTES="Handbook.md" ONLY=table,grid node tools/layout-switch-test.mjs
 // ONLY narrows the targets (sources are always every layout). Exits 1 on any failure.
 // The notes' per-note view settings are put back afterwards.
 
 const port = process.env.PORT ?? "9222";
-const LAYOUTS = ["grid", "aligned", "tight", "tasks", "horizontal", "vertical", "custom", "images", "links", "calendar", "heatmap", "dashboard", "rolodex", "planner", "binder", "table", "tree"];
+const LAYOUTS = ["grid", "aligned", "tight", "tasks", "horizontal", "vertical", "custom", "images", "links", "calendar", "rolodex", "planner", "binder", "table", "tree"];
 const NOTES = (process.env.NOTES ?? "Daily Notes 2026.md,Handbook.md").split(",").map((s) => s.trim());
 const TARGETS = process.env.ONLY ? process.env.ONLY.split(",").map((s) => s.trim()) : LAYOUTS;
 

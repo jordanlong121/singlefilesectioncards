@@ -1,6 +1,7 @@
 // The dashboard sidebar: the Dashboard's panels in a right-side pane, stacked for a
-// narrow column, beside whatever layout a cards tab shows. It follows the cards tab
-// last in front and redraws whenever that view renders or its note changes on disk.
+// narrow column, beside whatever layout a cards tab shows — or, switched at its top,
+// the note's Heatmap. It follows the cards tab last in front and redraws whenever
+// that view renders or its note changes on disk.
 
 import { ItemView, debounce, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { renderDashboard } from "./dashrender";
@@ -9,6 +10,14 @@ import { VIEW_TYPE_SECTION_CARDS } from "./settings";
 
 export const VIEW_TYPE_DASH_SIDEBAR = "section-cards-dashboard-sidebar";
 
+/** What the sidebar shows: the Dashboard's panels, or the note's Heatmap. */
+type SidebarMode = "dashboard" | "heatmap";
+
+const SIDEBAR_MODES: [SidebarMode, string][] = [
+	["dashboard", "Dashboard"],
+	["heatmap", "Heatmap"],
+];
+
 export class DashSidebarView extends ItemView {
 	/** The cards view this pane summarises. */
 	private target: SectionCardsView | null = null;
@@ -16,6 +25,13 @@ export class DashSidebarView extends ItemView {
 	private generation = 0;
 	/** The Tags panel's "Incomplete" checkbox, kept with the pane's saved state. */
 	private tagsIncomplete = false;
+	/** Dashboard or Heatmap, kept with the pane's saved state. */
+	private mode: SidebarMode = "dashboard";
+	/** Heatmap: a day inside the period on show (null = today's). This pane's own, so
+	 * stepping through months here leaves the cards tab's Heatmap where it was. */
+	private heatAnchor: string | null = null;
+	/** Heatmap: takes down the open hover preview. */
+	private readonly heatPreview: { close: (() => void) | null } = { close: null };
 	/** Many triggers arrive together (a save is a modify plus the view's refresh). */
 	private readonly scheduleRender = debounce(() => void this.render(), 150, true);
 
@@ -37,13 +53,19 @@ export class DashSidebarView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		return { ...super.getState(), tagsIncomplete: this.tagsIncomplete };
+		return { ...super.getState(), tagsIncomplete: this.tagsIncomplete, mode: this.mode };
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
-		const on = (state as { tagsIncomplete?: unknown } | null)?.tagsIncomplete;
+		const saved = state as { tagsIncomplete?: unknown; mode?: unknown } | null;
+		const on = saved?.tagsIncomplete;
 		if (typeof on === "boolean" && on !== this.tagsIncomplete) {
 			this.tagsIncomplete = on;
+			this.scheduleRender();
+		}
+		const mode = saved?.mode;
+		if ((mode === "dashboard" || mode === "heatmap") && mode !== this.mode) {
+			this.mode = mode;
 			this.scheduleRender();
 		}
 		await super.setState(state, result);
@@ -79,6 +101,7 @@ export class DashSidebarView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.scheduleRender.cancel();
+		this.heatPreview.close?.();
 		this.target = null;
 	}
 
@@ -86,6 +109,7 @@ export class DashSidebarView extends ItemView {
 	follow(view: SectionCardsView): void {
 		if (view !== this.target) {
 			this.target = view;
+			this.heatAnchor = null;
 			this.contentEl.scrollTop = 0;
 		}
 		this.scheduleRender();
@@ -112,14 +136,37 @@ export class DashSidebarView extends ItemView {
 		return null;
 	}
 
+	/** Switch between the Dashboard and the Heatmap. */
+	private setMode(mode: SidebarMode): void {
+		if (mode === this.mode) return;
+		this.mode = mode;
+		this.contentEl.scrollTop = 0;
+		this.app.workspace.requestSaveLayout();
+		void this.render();
+	}
+
+	/** The Dashboard / Heatmap switch at the top of the pane. */
+	private buildModeSwitch(el: HTMLElement): void {
+		const modes = el.createDiv({ cls: "sc-heat-ranges sc-dash-sidebar-modes", attr: { role: "group", "aria-label": "Sidebar shows" } });
+		for (const [mode, label] of SIDEBAR_MODES) {
+			const btn = modes.createEl("button", { cls: "sc-heat-range", text: label });
+			btn.toggleClass("is-active", mode === this.mode);
+			btn.setAttr("aria-pressed", String(mode === this.mode));
+			btn.addEventListener("click", () => this.setMode(mode));
+		}
+	}
+
 	private async render(): Promise<void> {
+		if (this.mode === "heatmap") return this.renderHeatmap();
 		const gen = ++this.generation;
 		if (!this.targetAlive()) this.target = this.anyCardsView();
 		const ctx = this.target ? await this.target.sidebarDashContext() : null;
 		if (gen !== this.generation) return;
 		const el = this.contentEl;
 		const scroll = el.scrollTop;
+		this.heatPreview.close?.();
 		el.empty();
+		this.buildModeSwitch(el);
 		if (!ctx) {
 			const empty = el.createDiv({ cls: "sc-dash-sidebar-empty" });
 			empty.createEl("p", { text: this.target ? "Pick a note to see its dashboard." : "Open a note as cards to see its dashboard here." });
@@ -133,6 +180,44 @@ export class DashSidebarView extends ItemView {
 			},
 		};
 		renderDashboard(el, ctx);
+		el.scrollTop = scroll;
+	}
+
+	/** The Heatmap of the followed cards tab's note. */
+	private async renderHeatmap(): Promise<void> {
+		const gen = ++this.generation;
+		if (!this.targetAlive()) this.target = this.anyCardsView();
+		const draw = this.target
+			? await this.target.sidebarHeatmap({
+					owner: this,
+					anchor: this.heatAnchor,
+					setAnchor: (anchor, redraw = true) => {
+						this.heatAnchor = anchor;
+						if (redraw) void this.render();
+					},
+					redraw: () => void this.render(),
+					preview: this.heatPreview,
+				})
+			: "none";
+		if (gen !== this.generation) return;
+		const el = this.contentEl;
+		const scroll = el.scrollTop;
+		this.heatPreview.close?.();
+		el.empty();
+		this.buildModeSwitch(el);
+		if (typeof draw === "string") {
+			const empty = el.createDiv({ cls: "sc-dash-sidebar-empty" });
+			empty.createEl("p", {
+				text:
+					draw === "undated"
+						? "The Heatmap needs date headings: this note has none, or its Dates checkbox is off."
+						: this.target
+							? "Pick a note to see its Heatmap."
+							: "Open a note as cards to see its Heatmap here.",
+			});
+			return;
+		}
+		draw(el.createDiv({ cls: "sc-dash-sidebar-heat" }));
 		el.scrollTop = scroll;
 	}
 }

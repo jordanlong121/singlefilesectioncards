@@ -1924,6 +1924,19 @@ export default class SectionCardsPlugin extends Plugin {
 		}
 	}
 
+	/** Show a cards view's Heatmap in the dashboard sidebar: the open sidebar switches
+	 * to it, or one opens on it. */
+	async showSidebarHeatmap(view: SectionCardsView): Promise<void> {
+		const ws = this.app.workspace;
+		const open = ws.getLeavesOfType(VIEW_TYPE_DASH_SIDEBAR)[0];
+		const leaf = open ?? ws.getRightLeaf(false);
+		if (!leaf) return;
+		const state = open ? { ...open.getViewState().state, mode: "heatmap" } : { mode: "heatmap" };
+		await leaf.setViewState({ type: VIEW_TYPE_DASH_SIDEBAR, active: false, state });
+		if (leaf.view instanceof DashSidebarView) leaf.view.follow(view);
+		await ws.revealLeaf(leaf);
+	}
+
 	/** A cards view just rendered: the dashboard sidebars following it redraw. */
 	dashSidebarsChanged(view: SectionCardsView): void {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASH_SIDEBAR)) {
@@ -2046,6 +2059,8 @@ export default class SectionCardsPlugin extends Plugin {
 		if ((this.settings.layout as string) === "hierarchy") this.settings.layout = "grid";
 		// Sections did too; it's the toolbar dividers toggle now.
 		if ((this.settings.layout as string) === "sections") this.settings.layout = "grid";
+		// So did the Heatmap and the Dashboard; they live in the dashboard sidebar now.
+		if ((this.settings.layout as string) === "heatmap" || (this.settings.layout as string) === "dashboard") this.settings.layout = "grid";
 		// The week used to start on the language's default day unless told otherwise
 		// ("locale", saved by every install); Monday is the default now. Choosing the
 		// language default again saves it as "language", which this leaves alone.

@@ -48,22 +48,12 @@ await sleep(600);
 
 try {
 	// ---- layouts
-	for (const label of ["Grid Aligned", "Tight", "Horizontal", "Tasks Only", "Vertical", "Rolodex", "Day Planner", "Custom Grid", "Images", "Links", "Calendar", "Heatmap", "Table", "Tree", "Binder", "Grid"]) {
+	for (const label of ["Grid Aligned", "Tight", "Horizontal", "Tasks Only", "Vertical", "Rolodex", "Day Planner", "Custom Grid", "Images", "Links", "Calendar", "Table", "Tree", "Binder", "Grid"]) {
 		await check(`layout: ${label}`, async () => {
 			await pickLayout(label);
 			return ev(`(() => { const v = ${V}; const c = v.contentEl; const shown = { grid: c.querySelectorAll(".section-card").length, planner: c.querySelectorAll(".sfsc-planner-item").length, rolo: c.querySelectorAll(".sfsc-rolo-tab").length, cal: c.querySelectorAll(".sc-cal-month").length, heat: c.querySelectorAll(".sc-heat-wrap, .sc-heat-cell, .sc-heat-day").length, table: c.querySelectorAll(".sc-table tr").length, tree: c.querySelectorAll(".sc-tree-node").length, tray: c.querySelectorAll(".section-cards-tray-tile").length }; return v.layout + " · " + JSON.stringify(shown); })()`);
 		});
 	}
-	// Leaving the Dashboard must take its panels with it (they once stayed above the cards).
-	await check("layout: Dashboard, then Grid", async () => {
-		await pickLayout("Dashboard");
-		const tiles = await ev(`${V}.contentEl.querySelectorAll(".sc-dash-tile").length`);
-		if (!tiles) throw new Error("no dashboard tiles");
-		await pickLayout("Grid");
-		const left = await ev(`${V}.contentEl.querySelectorAll(".sc-dash").length`);
-		if (left) throw new Error("dashboard still in the grid");
-		return tiles + " tiles, then cards only";
-	});
 	// ---- view modes
 	await check("view mode: Hierarchy", async () => { await pick(".section-cards-mode-btn", "Hierarchy view"); return ev(`${V}.contentEl.querySelectorAll(".section-cards-hier-col").length + " columns"`); });
 	await check("view mode: Divider", async () => { await pick(".section-cards-mode-btn", "Divider view"); return ev(`${V}.contentEl.querySelectorAll(".section-cards-section-bar").length + " bars"`); });
@@ -125,7 +115,12 @@ try {
 	await check("card template menu opens", async () => { await ev(`(() => { ${V}.openMainMenu(document.querySelector(".section-cards-menu-btn")); return 1; })()`); await sleep(300); await ev(`[...document.querySelectorAll(".menu .menu-item")].find(i => i.textContent.includes("Card template")).click()`); await sleep(300); const items = await ev(`[...document.querySelectorAll(".menu .menu-item-title")].map(t => t.textContent.trim())`); await key("Escape"); await sleep(200); if (!items.some(t => /template/i.test(t))) throw new Error(items.join("|")); return items.filter(Boolean).slice(0, 3).join(" · "); });
 	await check("hide future dates hides cards, then off", async () => { const t = await noteText(); const future = t.replace(/(## August 2026\n)/, "$1\n### 2030-01-01, Tuesday\n- [ ] far future\n\n"); await ev(`app.vault.modify(app.vault.getFileByPath(${JSON.stringify(NOTE)}), ${JSON.stringify(future)})`); await sleep(1500); await ev(`${P}.setDateHide(${JSON.stringify(NOTE)}, { future: true }, ${V}.viewSettings())`); await sleep(900); const hidden = await ev(`[...document.querySelectorAll(".section-card")].filter(c => c.classList.contains("is-filtered-out")).length`); const bar = await ev(`!document.querySelector(".sfsc-datebar").classList.contains("is-hidden")`); await ev(`${P}.setDateHide(${JSON.stringify(NOTE)}, { future: false }, ${V}.viewSettings())`); await sleep(900); const after = await ev(`[...document.querySelectorAll(".section-card")].filter(c => c.classList.contains("is-filtered-out")).length`); if (hidden < 1 || !bar || after !== 0) throw new Error(`hidden ${hidden} bar ${bar} after ${after}`); return `${hidden} hidden with status bar, then shown`; });
 	await check("jump to a date's card", async () => { await ev(`${V}.jumpToDate("2026-08-05")`); await sleep(700); const linked = await ev(`!!document.querySelector(".section-card.is-linked")`); if (!linked) throw new Error("card not flashed"); return "landed and flashed"; });
-	await check("hide a layout from the note, then restore", async () => { await ev(`${P}.setLayoutEnabled(${JSON.stringify(NOTE)}, "heatmap", false, ${V}.viewSettings())`); await sleep(500); await ev(`${V}.buildToolbar()`); await click(".section-cards-layout-btn"); const tiles = await ev(`[...document.querySelectorAll(".sfsc-picker-tile-label")].map(t => t.textContent)`); await key("Escape"); await ev(`${P}.setLayoutEnabled(${JSON.stringify(NOTE)}, "heatmap", true, ${V}.viewSettings())`); await ev(`${V}.buildToolbar()`); if (tiles.includes("Heatmap")) throw new Error("Heatmap still offered"); return "Heatmap left the picker, restored"; });
+	await check("hide a layout from the note, then restore", async () => { await ev(`${P}.setLayoutEnabled(${JSON.stringify(NOTE)}, "tree", false, ${V}.viewSettings())`); await sleep(500); await ev(`${V}.buildToolbar()`); await click(".section-cards-layout-btn"); const tiles = await ev(`[...document.querySelectorAll(".sfsc-picker-tile-label")].map(t => t.textContent)`); await key("Escape"); await ev(`${P}.setLayoutEnabled(${JSON.stringify(NOTE)}, "tree", true, ${V}.viewSettings())`); await ev(`${V}.buildToolbar()`); if (tiles.includes("Tree")) throw new Error("Tree still offered"); return "Tree left the picker, restored"; });
+	await check("layout picker: Heatmap and Dashboard are no longer layouts", async () => { await click(".section-cards-layout-btn"); const tiles = await ev(`[...document.querySelectorAll(".sfsc-picker-tile-label")].map(t => t.textContent)`); await key("Escape"); if (tiles.includes("Heatmap") || tiles.includes("Dashboard")) throw new Error("offered: " + tiles.join(", ")); if (tiles.length < 10) throw new Error("picker short: " + tiles.join(", ")); return tiles.length + " layouts, no Heatmap or Dashboard"; });
+	for (const old of ["heatmap", "dashboard"]) {
+		await check(`a note remembered on the old ${old} layout opens on the Grid`, async () => { await ev(`(async () => { ${P}.settings.perFile[${JSON.stringify(NOTE)}].layout = ${JSON.stringify(old)}; await ${P}.saveSettings(); ${V}.applyStoredView(); await ${V}.refresh(); return 1; })()`); await sleep(800); const r = await ev(`[${V}.layout, ${V}.contentEl.querySelectorAll(".section-card").length, ${V}.contentEl.querySelectorAll(".sc-dash").length]`); if (r[0] !== "grid" || !r[1] || r[2]) throw new Error(JSON.stringify(r)); return `${old} → grid, ${r[1]} cards`; });
+	}
+	await pickLayout("Grid"); // settles the toolbar the stored-view reloads rebuilt
 	// ---- canvas + saved layouts
 	await check("Custom Grid: place, save a layout, apply, delete", async () => { await pickLayout("Custom Grid"); const h = await ev(`${V}.cardEntries[0].holder.section.headingRaw`); await ev(`${P}.saveCustomGrid(${JSON.stringify(NOTE)}, { [${JSON.stringify(h)}]: { x: 24, y: 24, w: 288, h: 192 } }, ${V}.viewSettings(), 1)`); await ev(`${V}.reloadPlacements()`); await sleep(900); const placed = await ev(`document.querySelectorAll(".section-card.is-placed").length`); await ev(`${P}.saveCanvasLayout(${JSON.stringify(NOTE)}, "Smoke layout", ${V}.viewSettings())`); await ev(`${V}.reloadPlacements()`); await sleep(700); const opts = await ev(`[...(document.querySelector(".section-cards-tray-layout-select")?.options ?? [])].map(o => o.text)`); await ev(`${P}.applySavedLayout(${JSON.stringify(NOTE)}, "Smoke layout")`); await sleep(700); await ev(`${P}.deleteSavedLayout(${JSON.stringify(NOTE)}, "Smoke layout")`); await ev(`${P}.saveCustomGrid(${JSON.stringify(NOTE)}, {}, ${V}.viewSettings(), 1)`); await ev(`${V}.reloadPlacements()`); await sleep(500); if (placed !== 1 || !opts.includes("Smoke layout")) throw new Error(`placed ${placed} opts ${opts.join("|")}`); return "1 card placed; layout saved, listed, applied, deleted"; });
 	await check("Custom Grid: fold the tray to the bar and back", async () => { await click(".section-cards-tray-actions .section-cards-tray-toggle"); await sleep(700); const w1 = await ev(`Math.round(${V}.contentEl.querySelector(".section-cards-tray").getBoundingClientRect().width)`); await click(".section-cards-tray-bar"); await sleep(700); const w2 = await ev(`Math.round(${V}.contentEl.querySelector(".section-cards-tray").getBoundingClientRect().width)`); if (w1 > 40 || w2 < 100) throw new Error(`${w1} → ${w2}`); return `${w1}px bar → ${w2}px tray`; });
@@ -140,7 +135,7 @@ try {
 	// ---- view mode picker: only on the layouts it acts on
 	await check("view mode picker leaves the toolbar where it can't apply", async () => {
 		const seen = {};
-		for (const label of ["Rolodex", "Calendar", "Custom Grid", "Table", "Dashboard", "Tight", "Grid"]) {
+		for (const label of ["Rolodex", "Calendar", "Custom Grid", "Table", "Tight", "Grid"]) {
 			await pickLayout(label);
 			seen[label] = await ev(`!!${V}.contentEl.querySelector(".section-cards-mode-control")`);
 		}
@@ -219,6 +214,66 @@ try {
 		await sleep(500);
 		if (!want || !got || !got.includes(want)) throw new Error(`${want} → ${got}`);
 		return got;
+	});
+	// ---- the Heatmap, in the dashboard sidebar
+	const SB = `document.querySelector(".sc-dash-sidebar")`;
+	await check("sidebar heatmap: the switch shows it, with cells and stats", async () => {
+		await ev(`${P}.openCardsView(${JSON.stringify(NOTE)})`); await sleep(600);
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-dash-sidebar-modes button")].find((b) => b.textContent === "Heatmap").click(); return 1; })()`);
+		await sleep(900);
+		const r = await ev(`(() => { const s = ${SB}; return { cells: s.querySelectorAll(".sc-heat-graph .sc-heat-cell:not(.is-pad)").length, filled: s.querySelectorAll(".sc-heat-graph .sc-heat-cell.lv1, .sc-heat-graph .sc-heat-cell.lv2, .sc-heat-graph .sc-heat-cell.lv3, .sc-heat-graph .sc-heat-cell.lv4").length, stats: s.querySelectorAll(".sc-heat-stat").length, active: s.querySelector(".sc-dash-sidebar-modes .is-active")?.textContent, overflowX: s.scrollWidth > s.clientWidth + 2 }; })()`);
+		if (!r.cells || !r.filled || r.stats < 3 || r.active !== "Heatmap" || r.overflowX) throw new Error(JSON.stringify(r));
+		return `${r.cells} days, ${r.filled} with cards, ${r.stats} stats`;
+	});
+	await check("sidebar heatmap: shading by completion date is remembered for the note", async () => {
+		await ev(`(() => { const sel = ${SB}.querySelector(".sc-heat-metric select"); sel.value = "completed"; sel.dispatchEvent(new Event("change")); return 1; })()`);
+		await sleep(900);
+		const r = await ev(`[${P}.getHeatmapOptions(${JSON.stringify(NOTE)}).metric, ${SB}.querySelector(".sc-heat-metric select")?.value, [...${SB}.querySelectorAll(".sc-heat-stat-label")].map((l) => l.textContent).join("|")]`);
+		await ev(`(() => { const sel = ${SB}.querySelector(".sc-heat-metric select"); sel.value = "done"; sel.dispatchEvent(new Event("change")); return 1; })()`);
+		await sleep(700);
+		if (r[0] !== "completed" || r[1] !== "completed" || !/completed/.test(r[2])) throw new Error(JSON.stringify(r));
+		return r[2];
+	});
+	await check("sidebar heatmap: Month span steps back and Today returns", async () => {
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-heat-range")].find((b) => b.textContent === "Month").click(); return 1; })()`);
+		await sleep(800);
+		const now = await ev(`${SB}.querySelector(".sc-heat-period")?.textContent`);
+		await ev(`(() => { ${SB}.querySelector(".sc-heat-step").click(); return 1; })()`); await sleep(600);
+		const back = await ev(`${SB}.querySelector(".sc-heat-period")?.textContent`);
+		const todayBtn = await ev(`!!${SB}.querySelector(".sc-heat-today")`);
+		await ev(`(() => { ${SB}.querySelector(".sc-heat-today")?.click(); return 1; })()`); await sleep(600);
+		const again = await ev(`${SB}.querySelector(".sc-heat-period")?.textContent`);
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-heat-range")].find((b) => b.textContent === "All").click(); return 1; })()`); await sleep(600);
+		if (!now || back === now || !todayBtn || again !== now) throw new Error(JSON.stringify({ now, back, todayBtn, again }));
+		return `${now} → ${back} → ${again}`;
+	});
+	await check("sidebar heatmap: hovering a day previews it; clicking opens its card", async () => {
+		const sel = ".sc-dash-sidebar .sc-heat-graph .sc-heat-cell.lv2, .sc-dash-sidebar .sc-heat-graph .sc-heat-cell.lv3, .sc-dash-sidebar .sc-heat-graph .sc-heat-cell.lv4, .sc-dash-sidebar .sc-heat-graph .sc-heat-cell.lv1";
+		await hover(sel); await sleep(600);
+		const preview = await ev(`(() => { const p = document.querySelector(".sc-heat-preview"); if (!p) return null; const r = p.getBoundingClientRect(); return { title: p.querySelector(".sc-heat-preview-title")?.textContent, onScreen: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 }; })()`);
+		await click(sel); await sleep(1200);
+		const got = await ev(`(() => { const v = app.workspace.activeLeaf.view; if (v.getViewType() !== "markdown") return v.getViewType(); const line = v.editor.getLine(v.editor.getCursor().line); v.leaf.detach(); return line; })()`);
+		const left = await ev(`!!document.querySelector(".sc-heat-preview")`);
+		await sleep(400);
+		if (!preview?.title || !preview.onScreen || !got || !got.includes(preview.title) || left) throw new Error(JSON.stringify({ preview, got, left }));
+		return `${preview.title} → ${got}`;
+	});
+	await check("sidebar heatmap: the Days panel's Heatmap button switches the sidebar to it", async () => {
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-dash-sidebar-modes button")].find((b) => b.textContent === "Dashboard").click(); return 1; })()`);
+		await sleep(900);
+		const before = await ev(`${V}.layout`);
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-dash-actions button")].find((b) => b.textContent === "Heatmap").click(); return 1; })()`);
+		await sleep(1200);
+		const r = await ev(`[app.workspace.getLeavesOfType("section-cards-dashboard-sidebar").length, ${SB}.querySelector(".sc-dash-sidebar-modes .is-active")?.textContent, ${SB}.querySelectorAll(".sc-heat-cell").length, ${V}.layout]`);
+		if (r[0] !== 1 || r[1] !== "Heatmap" || !r[2] || r[3] !== before) throw new Error(JSON.stringify([...r, before]));
+		return `one sidebar, now on the Heatmap; the layout stays on ${before}`;
+	});
+	await check("sidebar heatmap: switching back shows the dashboard panels", async () => {
+		await ev(`(() => { [...${SB}.querySelectorAll(".sc-dash-sidebar-modes button")].find((b) => b.textContent === "Dashboard").click(); return 1; })()`);
+		await sleep(900);
+		const r = await ev(`[${SB}.querySelectorAll(".sc-dash-panel").length, ${SB}.querySelectorAll(".sc-heat-cell").length]`);
+		if (r[0] < 4 || r[1]) throw new Error(JSON.stringify(r));
+		return r[0] + " panels";
 	});
 	await check("dashboard sidebar: the toolbar button closes it", async () => {
 		await ev(`${P}.openCardsView(${JSON.stringify(NOTE)})`);

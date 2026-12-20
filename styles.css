@@ -741,11 +741,10 @@ body.is-mobile .section-cards-toolbar .section-cards-filter-input {
 }
 
 /* Hide future / past dates doesn't apply on the Day Planner (one day at a time, the
-   arrows walk to the next), the Calendar, or the Heatmap (their grids place every
-   day): the view ignores the setting there, so the toggles step aside. */
+   arrows walk to the next) or the Calendar (its grid places every day): the view
+   ignores the setting there, so the toggles step aside. */
 .is-layout-planner .section-cards-datehide-btn,
-.is-layout-calendar .section-cards-datehide-btn,
-.is-layout-heatmap .section-cards-datehide-btn {
+.is-layout-calendar .section-cards-datehide-btn {
 	display: none;
 }
 
@@ -931,6 +930,9 @@ body.is-mobile .section-cards-jump-date input.section-cards-jump-input {
 	padding: 19px 9px 8px;
 	font-size: calc(var(--font-ui-smaller) * var(--sfsc-font-scale, 1));
 	line-height: 1.4;
+	/* Checkboxes scale with Tight's smaller text, read and editing alike, rather
+	   than staying note-sized and stretching every task row. */
+	--checkbox-size: calc(var(--font-ui-smaller) * 1.15 * var(--sfsc-font-scale, 1));
 }
 
 body.is-mobile .is-layout-tight .section-card-body {
@@ -1324,15 +1326,16 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 .is-cal-month .section-card.is-maximized .section-card-body,
 .is-cal-2weeks .section-card.is-maximized .section-card-body {
 	--checkbox-size: inherit;
+	--list-indent: inherit;
 }
 
 /* Lists sit flush with the card edge: core indents top-level items a fixed 3ch.
    Bullet/number markers move inside the line so zero margin can't clip them;
    task items render their checkbox inline and need no room at all. */
-.is-cal-month .section-card .section-card-body ul > li,
-.is-cal-2weeks .section-card .section-card-body ul > li,
-.is-cal-month .section-card .section-card-body ol > li,
-.is-cal-2weeks .section-card .section-card-body ol > li {
+.is-cal-month .section-card:not(.is-maximized) .section-card-body ul > li,
+.is-cal-2weeks .section-card:not(.is-maximized) .section-card-body ul > li,
+.is-cal-month .section-card:not(.is-maximized) .section-card-body ol > li,
+.is-cal-2weeks .section-card:not(.is-maximized) .section-card-body ol > li {
 	margin-inline-start: 0;
 	list-style-position: inside;
 }
@@ -3241,7 +3244,11 @@ body.is-mobile .is-layout-binder .section-card-body{
 	list-style: none;
 }
 
-.sc-table td.sc-table-text .sc-table-md > * + *::before,
+/* `:where(:not(:first-child))` is `* + *` (every child after the first, same zero
+   specificity), spelled so Chrome doesn't treat it as a universal sibling rule: one
+   of those makes inserting or removing ANY element restyle its whole subtree, so an
+   edit to one card restyled every card on the wall, in every layout. */
+.sc-table td.sc-table-text .sc-table-md > :where(:not(:first-child))::before,
 .sc-table td.sc-table-text .sc-table-md li + li::before,
 .sc-table td.sc-table-text .sc-table-md li > :is(ul, ol)::before {
 	content: " · ";
@@ -3318,13 +3325,13 @@ body.is-mobile .is-layout-binder .section-card-body{
 	list-style: none;
 }
 
-.is-table-wrap .sc-table td.sc-table-text .sc-table-md > * + *::before,
+.is-table-wrap .sc-table td.sc-table-text .sc-table-md > :where(:not(:first-child))::before,
 .is-table-wrap .sc-table td.sc-table-text .sc-table-md li + li::before,
 .is-table-wrap .sc-table td.sc-table-text .sc-table-md li > :is(ul, ol)::before {
 	content: none;
 }
 
-.is-table-wrap .sc-table td.sc-table-text .sc-table-md > * + * {
+.is-table-wrap .sc-table td.sc-table-text .sc-table-md > :where(:not(:first-child)) {
 	margin-top: 4px;
 }
 
@@ -4953,19 +4960,7 @@ body.is-mobile .sfsc-library-btn {
 	font-size: var(--font-ui-small);
 }
 
-/* ---------- Heatmap: year-at-a-glance activity graph ---------- */
-
-/* The graph replaces the card grid wholesale; sort and filter mean nothing here. */
-.is-layout-heatmap .section-cards-grid {
-	display: block;
-	overflow: auto;
-	padding: var(--sc-pad);
-}
-
-.is-layout-heatmap .section-cards-filter,
-.is-layout-heatmap .section-cards-sort-control {
-	display: none;
-}
+/* ---------- Heatmap: year-at-a-glance activity graph (dashboard sidebar) ---------- */
 
 .sc-heat-wrap {
 	max-width: 980px;
@@ -6191,27 +6186,58 @@ body.is-mobile .section-card-body {
    distance into the item's start margin (app.css: bullets float -0.8em, task
    checkboxes -1.5 × their size, number ::markers sit right against the text),
    so the item indents by exactly that hang. Top-level lists lose the 1.4em
-   padding; nested ones keep it as the per-level step. The Calendar keeps its
-   own flush, markers-inside rule. */
-.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks) .section-card-body > ul,
-.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks) .section-card-body > ol {
+   padding; nested ones keep it as the per-level step. The Calendar's day cells
+   keep their own flush, markers-inside rule; a day made big is a normal card. */
+:is(.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks), .section-card.is-maximized) .section-card-body > ul,
+:is(.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks), .section-card.is-maximized) .section-card-body > ol {
 	padding-inline-start: 0;
 }
 
-.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks) .section-card-body ul > li {
+:is(.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks), .section-card.is-maximized) .section-card-body ul > li {
 	margin-inline-start: 0.8em;
 }
 
-.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks) .section-card-body ol > li {
+:is(.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks), .section-card.is-maximized) .section-card-body ol > li {
 	margin-inline-start: 2ch;
 }
 
-.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks) .section-card-body ul > li.task-list-item {
+:is(.section-cards-view:not(.is-cal-month):not(.is-cal-2weeks), .section-card.is-maximized) .section-card-body ul > li.task-list-item {
 	margin-inline-start: calc(var(--checkbox-size, 1em) * 1.5);
 }
 
 .section-card-body li {
 	margin: 0.1em 0;
+}
+
+/* The editor has no gaps between list lines, so the rendered card keeps none where
+   a nested list ends or one list follows another (a bullet list, then a numbered
+   one): switching to edit doesn't close up the rows. */
+.section-card-body li > ul,
+.section-card-body li > ol {
+	margin: 0;
+}
+
+/* An item holding a nested list adds no spacing of its own below it: the nested
+   list's last item already did. */
+.section-card-body li:has(> ul, > ol) {
+	padding-bottom: 0;
+	margin-bottom: 0;
+}
+
+.section-card-body :is(ul, ol) + :is(ul, ol) {
+	margin-top: 0;
+}
+
+.section-card-body :is(ul, ol):has(+ :is(ul, ol)) {
+	margin-bottom: 0;
+}
+
+/* A quote sits like the editor's quote line: its bar at the text's edge and its
+   text a short step in, with a paragraph's spacing rather than reading view's
+   wide margins. */
+.section-card-body blockquote {
+	margin: 0.3em 0;
+	padding-inline-start: calc(0.92em - 2px);
 }
 
 .section-card-body h1,
@@ -6282,7 +6308,9 @@ body.sfsc-no-nested-strike .section-card-body .task-list-item.is-checked > ol {
 	min-height: 140px;
 	resize: vertical;
 	font-family: var(--font-monospace);
-	font-size: calc(var(--font-ui-smaller) * var(--sfsc-font-scale, 1));
+	/* The card body's own size in every layout (Tight's smaller text, an enlarged
+	   card's bigger one), so the plain editor doesn't change the text size. */
+	font-size: inherit;
 	line-height: 1.5;
 	tab-size: 4;
 }
@@ -6296,8 +6324,9 @@ body.sfsc-no-nested-strike .section-card-body .task-list-item.is-checked > ol {
 	   entering edit mode doesn't visibly zoom the text. Headings and everything
 	   else derived from --font-text-size scale down with it. */
 	--font-text-size: var(--font-ui-small);
-	/* Lists indent by the card's nested-list step rather than the editor's wider one. */
-	--list-indent: 1.4em;
+	/* Lists indent by the card's nested-list step (1.4em) plus a bullet's hang
+	   (0.8em), rather than the editor's wider step. */
+	--list-indent: 2.2em;
 	font-size: calc(var(--font-ui-small) * var(--sfsc-font-scale, 1));
 	line-height: 1.5;
 	display: flex;
@@ -6344,6 +6373,13 @@ body.sfsc-no-nested-strike .section-card-body .task-list-item.is-checked > ol {
 	background: transparent;
 }
 
+/* Obsidian keeps a scrollbar's width free beside a note's text even when nothing
+   scrolls; in a card that narrows every line, so text wrapped at the card's edge
+   wraps earlier once you edit. The gutter appears only when the editor scrolls. */
+.section-card-editor-embed .markdown-source-view.mod-cm6 .cm-scroller {
+	scrollbar-gutter: auto;
+}
+
 /* No padding of its own: the text starts where the rendered body's text starts. */
 .section-card-editor-embed .markdown-source-view.mod-cm6 .cm-content,
 .section-card-editor-embed .cm-content {
@@ -6375,10 +6411,55 @@ body.sfsc-no-nested-strike .section-card-body .task-list-item.is-checked > ol {
 	letter-spacing: 0;
 }
 
+/* An enlarged card renders at the medium UI size; its editor keeps that size, so
+   starting to edit doesn't shrink the text. */
+.section-card.is-maximized .section-card-editor-embed {
+	--font-text-size: var(--font-ui-medium, var(--font-ui-small));
+	font-size: calc(var(--font-ui-medium, var(--font-ui-small)) * var(--sfsc-font-scale, 1));
+}
+
+/* List lines put their markers where the rendered card does (see the card body's
+   list rules): a bullet's text 0.8em in, a task's checkbox flush with the paragraph
+   text and its text 1.5 checkboxes in, a number right against its text, and each
+   nesting level one list step plus a bullet's hang further in. Obsidian measures
+   these marker widths to set each line's hanging indent, so wrapped lines follow. */
+.section-card-editor-embed .markdown-source-view.mod-cm6 .cm-formatting-list-ul {
+	padding-inline-start: 0.55em;
+}
+
+.section-card-editor-embed .markdown-source-view.mod-cm6 .cm-formatting-list-ol {
+	padding-inline-start: 0;
+}
+
+/* Zero offsets on both the label and the box: core pulls the label left by a fixed
+   amount and pushes the box right by a font-relative one, and at other font sizes
+   those stop cancelling — the box then pokes past the scroller and is clipped. */
+.section-card-editor-embed .markdown-source-view.mod-cm6 .HyperMD-task-line .task-list-label {
+	margin-inline-start: 0;
+}
+
+.section-card-editor-embed .markdown-source-view.mod-cm6 .HyperMD-task-line .task-list-item-checkbox {
+	margin-inline-start: 0;
+	margin-inline-end: 0.18em;
+}
+
 /* Paragraph lines keep the rendered body's tight spacing (p margins are 0.3em). */
 .section-card-editor-embed .cm-line:not(.HyperMD-list-line):not(.HyperMD-header) {
 	padding-top: 0.15em;
 	padding-bottom: 0.15em;
+}
+
+/* …except a first paragraph: the rendered body's first block has no top margin, so
+   the editor's first line starts flush too and the text doesn't drop on opening. (A
+   first list line keeps its padding: the rendered list's first item has the same.) */
+.section-card-editor-embed .cm-content > .cm-line:first-child:not(.HyperMD-list-line):not(.HyperMD-header) {
+	padding-top: 0;
+}
+
+/* List lines keep the rendered list's row pitch (li margins and padding are ~0.1em). */
+.section-card-editor-embed .cm-line.HyperMD-list-line {
+	padding-top: 0.1em;
+	padding-bottom: 0.1em;
 }
 
 .section-card-footer {
@@ -6924,24 +7005,7 @@ body.is-phone .section-cards-label {
 	color: var(--text-muted);
 }
 
-/* ---------- Dashboard: the note at a glance ---------- */
-
-.is-layout-dashboard .section-cards-grid {
-	display: block;
-	overflow: auto;
-	padding: var(--sc-pad);
-}
-
-/* The card level still says what counts as a card; sorting, grouping, and filtering
-   a wall that isn't there don't apply. */
-.is-layout-dashboard .section-cards-filter,
-.is-layout-dashboard .section-cards-sort-control,
-.is-layout-dashboard .section-cards-group-control,
-.is-layout-dashboard .section-cards-mode-control,
-.is-layout-dashboard .section-cards-pinned,
-.is-layout-dashboard .section-cards-datehide-btn {
-	display: none;
-}
+/* ---------- Dashboard panels (the dashboard sidebar) ---------- */
 
 .sc-dash {
 	max-width: 1100px;
@@ -8095,4 +8159,43 @@ body.theme-dark .sfsc-embed-sub[data-sfsc-color] .sfsc-embed-sub-actions {
 /* The toolbar stays up while its picker is open, even if the pointer has left. */
 .sfsc-embed-toolbar:has(.is-open) {
 	opacity: 1;
+}
+
+/* The dashboard sidebar's Dashboard / Heatmap switch, and its Heatmap fitted to a
+   narrow column: controls stack, stats tighten, the graph scrolls sideways. */
+.sc-dash-sidebar-modes {
+	display: flex;
+	margin-bottom: 12px;
+}
+
+.sc-dash-sidebar-modes .sc-heat-range {
+	flex: 1 1 0;
+}
+
+.sc-dash-sidebar-heat .sc-heat-wrap {
+	max-width: none;
+	margin: 0;
+}
+
+.sc-dash-sidebar-heat .sc-heat-controls {
+	gap: 8px;
+}
+
+.sc-dash-sidebar-heat .sc-heat-metric {
+	margin-left: 0;
+	flex-wrap: wrap;
+}
+
+.sc-dash-sidebar-heat .sc-heat-stats {
+	gap: 6px;
+	margin-bottom: 12px;
+}
+
+.sc-dash-sidebar-heat .sc-heat-stat {
+	flex: 1 1 78px;
+	padding: 6px 8px;
+}
+
+.sc-dash-sidebar-heat .sc-heat-stat-value {
+	font-size: 1.25em;
 }

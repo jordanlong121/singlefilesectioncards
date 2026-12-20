@@ -28,6 +28,8 @@ export interface DashContext {
 	/** Open the note at a 0-based line. */
 	reveal: (line: number) => void;
 	showLayout: (layout: Layout) => void;
+	/** Show the note's Heatmap in the dashboard sidebar (opening the sidebar if need be). */
+	showHeatmap: () => void;
 	showLevel: (level: number) => void;
 	filterTag: (tag: string) => void;
 	/** The Tags panel's "Incomplete" checkbox (shown only when given): list just the
@@ -227,7 +229,7 @@ export function renderDashboard(parent: HTMLElement, ctx: DashContext): HTMLElem
 			if (d.todayLine !== null) reveal(d.todayLine);
 			else ctx.createDateCard(todayIso);
 		});
-		actions.createEl("button", { text: "Heatmap" }).addEventListener("click", () => ctx.showLayout("heatmap"));
+		actions.createEl("button", { text: "Heatmap" }).addEventListener("click", () => ctx.showHeatmap());
 		actions.createEl("button", { text: "Calendar" }).addEventListener("click", () => ctx.showLayout("calendar"));
 	}
 	return wrap;

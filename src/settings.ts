@@ -82,8 +82,6 @@ export type Layout =
 	| "images"
 	| "links"
 	| "calendar"
-	| "heatmap"
-	| "dashboard"
 	| "rolodex"
 	| "planner"
 	| "table"
@@ -104,7 +102,6 @@ export const LAYOUT_OPTIONS: [Layout, string, string][] = [
 	["binder", "Binder", "One card at a time, filling the pane; every card's title is a tab down the right edge, like a binder's inserts"],
 	["calendar", "Calendar", "Date cards on a calendar grid — a month, two weeks, a week, or one day — needs the Dates checkbox (C)"],
 	["custom", "Custom Grid", "Freeform canvas: drag cards on from the tray, place and resize them"],
-	["dashboard", "Dashboard", "The note at a glance: its sections, tasks due and done, tags, links, and dates"],
 	[
 		"planner",
 		"Day Planner",
@@ -112,7 +109,6 @@ export const LAYOUT_OPTIONS: [Layout, string, string][] = [
 	],
 	["grid", "Grid", "Masonry columns"],
 	["aligned", "Grid Aligned", "Uniform grid: every row starts at the same height"],
-	["heatmap", "Heatmap", "A year-at-a-glance activity graph of the dated cards — needs the Dates checkbox"],
 	["horizontal", "Horizontal", "One card per row, full width"],
 	["images", "Images", "Freeform canvas of the note's images: drag previews on from the tray, place and resize them"],
 	["links", "Links", "Freeform canvas of the note's web links: drag page previews on from the tray, place and resize them"],
@@ -155,8 +151,6 @@ export const LAYOUT_ICONS: Record<Layout, [string, string]> = {
 	images: ["image", "image"],
 	links: ["link", "link"],
 	calendar: ["calendar", "calendar"],
-	heatmap: ["activity", "bar-chart-2"],
-	dashboard: ["gauge", "bar-chart"],
 	table: ["table", "table-2"],
 	tree: ["git-fork", "network"],
 	binder: ["book-marked", "bookmark"],
@@ -700,6 +694,9 @@ export function resolveViewSettings(
 		resolved.layout = "grid";
 		resolved.sections = true;
 	}
+	// The Heatmap and the Dashboard were layouts too; they're in the dashboard sidebar
+	// now, beside any layout.
+	if ((resolved.layout as string) === "heatmap" || (resolved.layout as string) === "dashboard") resolved.layout = "grid";
 	// The divider bars and the hierarchy columns both group by the ancestor headings —
 	// never both at once. The columns win a stale both-on state.
 	if (resolved.hierarchy) resolved.sections = false;

@@ -290,7 +290,12 @@ action strip's on the Grid; the **✕** in the big card's top corner (or `Esc`) 
 
 ### Dashboard
 
-The note at a glance. Tiles for its cards, open and done tasks, overdue and due-today tasks,
+The note at a glance, in the **dashboard sidebar**: Obsidian's right sidebar, beside whatever
+layout you're using. It isn't a layout. Open it with the toolbar's sidebar button or the
+**Toggle the dashboard sidebar** command. (Before 2.7.3 it was a layout too; a note left on it
+opens on the Grid.)
+
+Tiles for its cards, open and done tasks, overdue and due-today tasks,
 starred cards, tags, links, and images, with a progress bar for tasks done. Below them:
 
 - **Needs attention** — overdue tasks, tasks due today, and tasks due in the next seven
@@ -300,21 +305,23 @@ starred cards, tags, links, and images, with a progress bar for tasks done. Belo
 - **Outline** — how many headings each level has; click a level to see it as cards.
 - **Tags** — every `#tag` with its count; click one to see the Grid filtered to it.
 - **Days** (dated notes) — the first and last day, days with cards, the current and longest
-  streak, and a button to open or create today's card.
+  streak, a button to open or create today's card, and buttons to the Calendar and to the
+  [Heatmap](#heatmap) in the sidebar.
 
-![Dashboard](screenshots/dashboard.png)
-
-**The dashboard sidebar** puts the same panels in Obsidian's right sidebar, stacked in one
-column, beside whatever layout you're using. Open it with the toolbar's sidebar button or the
-**Toggle the dashboard sidebar** command. It follows the cards tab in front and redraws whenever
-the note changes — an edit in a card, a ticked task, a sync. Clicks work as on the Dashboard:
-a task or ranked card opens the note at that line, and a level or tag applies to the layout
-showing (filtering its cards in place where it has cards to filter).
+The panels stack in one column. The sidebar follows the cards tab in front and redraws whenever
+the note changes — an edit in a card, a ticked task, a sync. A task or ranked card opens the
+note at that line, and a level or tag applies to the layout showing (filtering its cards in
+place where it has cards to filter, else switching to the Grid). The **Dashboard /
+Heatmap** switch at its top swaps the panels for the note's [Heatmap](#heatmap), with the same
+span, shading, and stats; it steps through periods on its own, so the cards tab stays put.
 
 ### Heatmap
 
-A graph of the dated cards, a square a day, with stats above. Click a day to open
-(or create) its card; hover one to preview its text and tallies. Needs date headings.
+A graph of the dated cards, a square a day, with stats above. It isn't a layout: it lives in
+the [dashboard sidebar](#dashboard), beside whichever layout you're working in. Pick
+**Heatmap** at the top of the sidebar, or the **Heatmap** button in the Dashboard's Days
+panel. Click a day to open (or create) its card; hover one to preview its text and tallies.
+Needs date headings. (Before 2.7.3 it was a layout; a note left on it opens on the Grid.)
 
 - **Span** — **All** (every dated day), or one **Year**, **Quarter**, or **Month**, with
   arrows to step through them and **Today** to come back. A quarter gets bigger squares; a
@@ -792,7 +799,7 @@ clicked, it decides from the note itself; click it once and your choice is remem
 With **Dates** on, the two buttons beside the toolbar's calendar button (also in the ☰ menu) hide
 dated cards after today, or before it; today's card and undated cards always show. A bar along the
 bottom says what's hidden, with a button to show it again, and jumping to a hidden date turns the
-hide off. Remembered per note. The Calendar, Heatmap, and Day Planner ignore it.
+hide off. Remembered per note. The Calendar and Day Planner ignore it.
 
 ## Text a level leaves out
 

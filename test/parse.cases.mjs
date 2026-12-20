@@ -324,6 +324,13 @@ t("a stale 'hierarchy' layout becomes grid with the columns toggled on", () => {
   );
 });
 
+t("stale 'heatmap' and 'dashboard' layouts (now in the dashboard sidebar) open on the Grid", () => {
+  for (const old of ["heatmap", "dashboard"]) {
+    assert.equal(resolveViewSettings({ layout: old }, {}, DEFAULTS).layout, "grid");
+    assert.equal(resolveViewSettings(undefined, { layout: old }, DEFAULTS).layout, "grid");
+  }
+});
+
 t("a stale 'sections' layout becomes grid with the dividers toggled on", () => {
   assert.deepEqual(
     resolveViewSettings({ layout: "sections" }, {}, DEFAULTS),

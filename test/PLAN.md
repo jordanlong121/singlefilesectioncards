@@ -40,3 +40,16 @@ any real note without asserting exact counts: parsing at every level, raw text m
 lines, dated titles resolving, planner cards tiling a card that has subcards, the column
 split covering every card, due summaries not throwing. Duplicate headings are reported as
 information (they are distinct cards; planner slots are shared by title).
+
+## View vs edit typography (live)
+
+`node tools/format-check.mjs` runs against a running Obsidian (DevTools port, see
+`tools/drive-obsidian.mjs`). For every card layout it opens `tools/format-test-note.md`
+as cards, measures the probe lines of one card as rendered, opens that card's editor with
+a real click, measures the same lines again, and reports anything that moved: text
+position, font size, line height, family, weight, color, strike-through, checkbox size and
+place, bullet place, the first line's offset from the card top, and list row spacing.
+`MODE=source|plain` checks the other editor modes, `SCALE=130` the plugin's font scale,
+`SHOTS=<dir>` writes view/edit crops. Differences that are by design (Tasks Only, the Day
+Planner's edit window, inline code wrapping) are listed apart; anything else exits 1. The
+note, the editor mode, the font scale, and the note's remembered view are put back.

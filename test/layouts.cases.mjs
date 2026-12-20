@@ -516,6 +516,8 @@ t("feed merge: replaces the feed's lines, keeps the user's and their ticks, leav
 t("every layout has a label and a hint; the planner is among them", () => {
   assert.ok(LAYOUT_OPTIONS.every(([value, label, hint]) => value && label && hint));
   assert.ok(LAYOUT_OPTIONS.some(([value]) => value === "planner"));
+  assert.ok(!LAYOUT_OPTIONS.some(([value]) => value === "heatmap"), "the Heatmap is the sidebar's, not a layout");
+  assert.ok(!LAYOUT_OPTIONS.some(([value]) => value === "dashboard"), "the Dashboard is the sidebar's, not a layout");
 });
 
 // ---------- New notes never make folders ----------
