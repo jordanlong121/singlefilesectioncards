@@ -7702,6 +7702,7 @@ export class SectionCardsView extends ItemView {
 			return;
 		}
 
+		this.staleFromDisk = false;
 		this.closeMaximized();
 		this.heatPreviewClose?.();
 		const gen = ++this.renderGeneration;
@@ -9079,6 +9080,23 @@ export class SectionCardsView extends ItemView {
 		return this.maximized !== null;
 	}
 
+	/** Set when the note changed on disk while a card was open for editing or enlarged. */
+	private staleFromDisk = false;
+
+	/**
+	 * The note changed on disk. Redraw now, or, while a card is being edited or is
+	 * enlarged, once it closes: the editor's own finish redraws, and closing an
+	 * enlarged card checks this flag. Skipping the change outright left the cards
+	 * showing the old note until something else redrew them.
+	 */
+	noteChangedOnDisk(): void {
+		if (this.isEditing() || this.isMaximized()) {
+			this.staleFromDisk = true;
+			return;
+		}
+		void this.refresh();
+	}
+
 	/**
 	 * Blow a card up over the others, or put it back. Whatever mode the card is in —
 	 * reading or editing raw markdown — is carried across untouched: the card element is
@@ -9175,6 +9193,7 @@ export class SectionCardsView extends ItemView {
 
 		this.layoutMasonry();
 		this.insertRowRules();
+		if (this.staleFromDisk && !this.isEditing()) void this.refresh();
 	}
 
 	/** True when a rendered element plausibly shows the given source lines. */

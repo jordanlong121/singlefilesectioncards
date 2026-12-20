@@ -243,7 +243,7 @@ export default class SectionCardsPlugin extends Plugin {
 				for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_SECTION_CARDS)) {
 					const view = leaf.view;
 					if (!(view instanceof SectionCardsView)) continue; // deferred placeholder
-					if (paths.has(view.filePath) && !view.isEditing() && !view.isMaximized()) void view.refresh();
+					if (paths.has(view.filePath)) view.noteChangedOnDisk();
 				}
 				for (const embed of this.embeds) {
 					if ([...paths].some((path) => embed.watches(path))) void embed.refresh();
