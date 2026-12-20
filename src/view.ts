@@ -90,6 +90,7 @@ import {
 	titleToIso,
 	retitledDateTitle,
 	heatmapDays,
+	heatmapCompletions,
 	shiftIso,
 	calendarRangeDays,
 	calendarRangeStep,
@@ -11114,24 +11115,32 @@ export class SectionCardsView extends ItemView {
 			void this.plugin.setHeatmapOptions(file.path, { ...options, ...next }, this.viewSettings()).then(() => this.refresh());
 		};
 
+		// "Tasks completion date" shades the day in a task's ✅ date, not its card's —
+		// so a day can count with no card of its own, and the span stretches to cover it.
+		const byDone = options.metric === "completed";
+		const completions = byDone ? heatmapCompletions(sections) : new Map<string, number>();
+
 		const todayIso = mo().format("YYYY-MM-DD");
 		const isos = [...days.keys()].sort();
-		const firstIso = isos[0];
-		const lastIso = isos[isos.length - 1] > todayIso ? isos[isos.length - 1] : todayIso;
+		const shadedIsos = byDone ? [...new Set([...isos, ...completions.keys()])].sort() : isos;
+		const firstIso = shadedIsos[0];
+		const lastIso = shadedIsos[shadedIsos.length - 1] > todayIso ? shadedIsos[shadedIsos.length - 1] : todayIso;
 		const anchor = this.heatAnchor ?? todayIso;
 		const { start: first, end: last } = heatRangeSpan(options.range, anchor, firstIso, lastIso);
 		const inSpan = isos.filter((iso) => iso >= first && iso <= last);
-		const value = (day: HeatDay) => heatValue(day, options.metric, options.tag);
+		const shadedInSpan = shadedIsos.filter((iso) => iso >= first && iso <= last);
+		const valueOn = (iso: string, day: HeatDay | undefined): number =>
+			byDone ? (completions.get(iso) ?? 0) : day ? heatValue(day, options.metric, options.tag) : 0;
 
 		let total = 0;
 		let openTotal = 0;
 		let maxValue = 1;
 		let best: { iso: string; value: number } | null = null;
-		for (const iso of inSpan) {
-			const day = days.get(iso) as HeatDay;
-			const v = value(day);
+		for (const iso of shadedInSpan) {
+			const day = days.get(iso);
+			const v = valueOn(iso, day);
 			total += v;
-			openTotal += day.open;
+			openTotal += day?.open ?? 0;
 			if (v > maxValue) maxValue = v;
 			if (v > 0 && (!best || v > best.value)) best = { iso, value: v };
 		}
@@ -11193,6 +11202,7 @@ export class SectionCardsView extends ItemView {
 			if (options.metric === "words") return n === 1 ? "word" : "words";
 			if (options.metric === "tag") return `× #${options.tag}`;
 			if (options.metric === "tasks") return n === 1 ? "task" : "tasks";
+			if (byDone) return n === 1 ? "task completed" : "tasks completed";
 			return n === 1 ? "task done" : "tasks done";
 		};
 		const stats = wrap.createDiv({ cls: "sc-heat-stats" });
@@ -11208,12 +11218,19 @@ export class SectionCardsView extends ItemView {
 		stat(String(streakSpan.longest), options.range === "all" ? "longest streak" : "longest in span");
 		stat(String(inSpan.length), inSpan.length === 1 ? "day with a card" : "days with cards");
 		stat(total.toLocaleString(), metricNoun(total));
-		if (inSpan.length) {
+		if (byDone) {
+			// Completions don't need a card, so the average is over the days that have some.
+			const active = shadedInSpan.filter((iso) => (completions.get(iso) ?? 0) > 0).length;
+			if (active) {
+				const avg = total / active;
+				stat(avg >= 10 ? String(Math.round(avg)) : avg.toFixed(1), "per day with completions");
+			}
+		} else if (inSpan.length) {
 			const avg = total / inSpan.length;
 			stat(avg >= 10 ? String(Math.round(avg)) : avg.toFixed(1), "per day with a card");
 		}
 		if (best) stat(best.value.toLocaleString(), "best day", `${best.iso}: ${best.value.toLocaleString()} ${metricNoun(best.value)}`);
-		if (openTotal && (options.metric === "done" || options.metric === "tasks")) stat(String(openTotal), "still open");
+		if (openTotal && (options.metric === "done" || options.metric === "tasks" || byDone)) stat(String(openTotal), "still open");
 
 		// Week columns from the span's first week through its last. Same week-start
 		// rule as the Calendar: the setting first, the locale otherwise.
@@ -11255,15 +11272,17 @@ export class SectionCardsView extends ItemView {
 					continue;
 				}
 				const day = days.get(iso);
-				const v = day ? value(day) : 0;
-				cell.addClass(`lv${heatLevel(day, v, maxValue)}`);
+				const v = valueOn(iso, day);
+				// A day with completions but no card still shades: the count is the day's own.
+				cell.addClass(`lv${heatLevel(day ?? (v > 0 ? {} : undefined), v, maxValue)}`);
 				if (iso === todayIso) cell.addClass("is-today");
-				if (iso > todayIso && !day) cell.addClass("is-future");
+				if (iso > todayIso && !day && !v) cell.addClass("is-future");
 				if (options.range === "month") cell.createSpan({ cls: "sc-heat-daynum", text: String(Number(iso.slice(8))) });
+				const completedNote = byDone ? `${v} ${v === 1 ? "task" : "tasks"} completed` : "";
 				const summary = day
-					? `${iso} — ${day.done} done, ${day.open} open, ${day.words} ${day.words === 1 ? "word" : "words"}` +
+					? `${iso} — ${byDone ? `${completedNote}; card: ` : ""}${day.done} done, ${day.open} open, ${day.words} ${day.words === 1 ? "word" : "words"}` +
 						(options.metric === "tag" ? `, ${v} × #${options.tag}` : "")
-					: `${iso} — no card (click to create one)`;
+					: `${iso} — ${byDone && v ? `${completedNote}, ` : ""}no card (click to create one)`;
 				cell.setAttr("aria-label", summary);
 				cell.addEventListener("click", () => {
 					this.heatPreviewClose?.();

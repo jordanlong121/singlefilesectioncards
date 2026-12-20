@@ -252,7 +252,30 @@ export function heatmapDays(sections: Section[], format: string, detect = ""): M
 	return days;
 }
 
-/** What a Heatmap cell counts for a day under the chosen metric. */
+/** A done date the way the Tasks plugin writes one: ✅ 2026-08-06. */
+const DONE_ON_RE = /✅\s*(\d{4}-\d{2}-\d{2})/u;
+
+/** For the Heatmap's "Tasks completion date": how many done tasks carry each ✅ date,
+ * across every section of the note, dated or not — a task finished on Friday counts
+ * on Friday whichever card it was written under. A done task with no ✅ date isn't
+ * counted: there's no day to put it on. */
+export function heatmapCompletions(sections: Section[]): Map<string, number> {
+	const byDay = new Map<string, number>();
+	for (const section of sections) {
+		const lines = section.body.split("\n");
+		for (const i of taskLineIndexes(lines)) {
+			const m = TASK_RE.exec(lines[i]);
+			if (!m || !taskDone(m[2])) continue;
+			const iso = DONE_ON_RE.exec(m[4])?.[1];
+			if (!iso || !validIsoDate(iso)) continue;
+			byDay.set(iso, (byDay.get(iso) ?? 0) + 1);
+		}
+	}
+	return byDay;
+}
+
+/** What a Heatmap cell counts for a day under the chosen metric. ("completed" is
+ * keyed by done date, not by card — the view reads it from heatmapCompletions.) */
 export function heatValue(day: HeatDay, metric: HeatMetric, tag = ""): number {
 	if (metric === "tasks") return day.done + day.open;
 	if (metric === "words") return day.words;
@@ -260,8 +283,9 @@ export function heatValue(day: HeatDay, metric: HeatMetric, tag = ""): number {
 	return day.done;
 }
 
-/** Shade 0–4 for a cell: 0 no card, 1 a card that counts nothing, 2–4 by share of the max. */
-export function heatLevel(day: HeatDay | undefined, value: number, max: number): number {
+/** Shade 0–4 for a cell: 0 nothing there (no card, or for completion dates nothing
+ * finished that day), 1 a card that counts nothing, 2–4 by share of the max. */
+export function heatLevel(day: object | undefined, value: number, max: number): number {
 	if (!day) return 0;
 	if (value <= 0) return 1;
 	return Math.min(4, 1 + Math.ceil((3 * value) / Math.max(1, max)));

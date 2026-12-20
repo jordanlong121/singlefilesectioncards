@@ -190,11 +190,13 @@ export const HEAT_RANGE_OPTIONS: [HeatRange, string][] = [
 	["month", "Month"],
 ];
 
-/** What shades a Heatmap day: tasks done, all tasks, words written, or one #tag's uses. */
-export type HeatMetric = "done" | "tasks" | "words" | "tag";
+/** What shades a Heatmap day: tasks done, tasks completed that day (by their ✅ done
+ * date, whichever card they sit in), all tasks, words written, or one #tag's uses. */
+export type HeatMetric = "done" | "completed" | "tasks" | "words" | "tag";
 
 export const HEAT_METRIC_OPTIONS: [HeatMetric, string][] = [
 	["done", "Tasks done"],
+	["completed", "Tasks completion date"],
 	["tasks", "All tasks"],
 	["words", "Words written"],
 	["tag", "A tag"],

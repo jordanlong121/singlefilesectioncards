@@ -319,8 +319,11 @@ A graph of the dated cards, a square a day, with stats above. Click a day to ope
 - **Span** — **All** (every dated day), or one **Year**, **Quarter**, or **Month**, with
   arrows to step through them and **Today** to come back. A quarter gets bigger squares; a
   month is laid out as a calendar with numbered days.
-- **Shade by** — **Tasks done**, **All tasks**, **Words written**, or **A tag** (pick which
-  `#tag`: a habit or a mood, say).
+- **Shade by** — **Tasks done**, **Tasks completion date**, **All tasks**, **Words
+  written**, or **A tag** (pick which `#tag`: a habit or a mood, say). **Tasks completion
+  date** counts each done task on the day in its Tasks-style done date (`✅ 2026-08-06`)
+  rather than its card's day, whichever card it sits under; done tasks without one aren't
+  counted.
 - **Stats** follow the span and the shading: the current streak, the longest streak in the
   span, days with cards, the total, the average per day, and the best day.
 

@@ -1,6 +1,6 @@
 // The Heatmap's spans, metrics, and tags, and the Dashboard's note summary.
 import {
-  parseCards, heatmapDays, heatValue, heatLevel, heatmapTags, heatRangeSpan, shiftHeatAnchor, heatRangeLabel,
+  parseCards, heatmapDays, heatmapCompletions, heatValue, heatLevel, heatmapTags, heatRangeSpan, shiftHeatAnchor, heatRangeLabel,
   bodyTextStats, summarizeNote, taskText,
 } from "./.tmp/main.js";
 import { t } from "./harness.mjs";
@@ -39,6 +39,24 @@ t("heatValue and heatLevel follow the metric; a card counting nothing is level 1
   assert.equal(heatLevel(day, 0, 10), 1);
   assert.equal(heatLevel(day, 10, 10), 4);
   assert.equal(heatLevel(day, 1, 10), 2);
+});
+
+t("heatmapCompletions: done tasks by their ✅ date, any section, skipping fences and open tasks", () => {
+  const lines = [
+    "### 2026-08-05",
+    "- [x] filed ✅ 2026-08-07",
+    "- [x] no date",
+    "- [ ] open ✅ 2026-08-07",
+    "```",
+    "- [x] fenced ✅ 2026-08-07",
+    "```",
+    "### Someday",
+    "- [X] later ✅ 2026-08-07",
+    "- [x] other ✅2026-08-09",
+    "- [x] bad ✅ 2026-02-31",
+  ];
+  const byDay = heatmapCompletions(parseCards(lines, 3, null));
+  assert.deepEqual([...byDay.entries()].sort(), [["2026-08-07", 2], ["2026-08-09", 1]]);
 });
 
 t("heatmapTags: most used first, ties A→Z", () => {
