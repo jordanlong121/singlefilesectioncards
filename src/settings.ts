@@ -247,6 +247,9 @@ export interface SectionCardsSettings {
 	filePath: string;
 	/** A note with a remembered cards view reopens in the cards view, not the editor. */
 	autoOpenCards: boolean;
+	/** Set once the reopen-as-cards default (on) has been applied to this install: it
+	 * shipped off, and every install saved that off, so it's switched on a single time. */
+	autoOpenCardsDefaulted?: boolean;
 	/** An "Open as cards" button in every note's top-right, swapping that tab to the cards view. */
 	noteCardsButton: boolean;
 	/** "Open section card file" and "Open default note as cards" on Obsidian's New tab screen. */
@@ -614,7 +617,7 @@ export function normalizePalette(saved: Partial<PaletteColor>[] | undefined): Pa
 
 export const DEFAULT_SETTINGS: SectionCardsSettings = {
 	filePath: "Daily Notes 2026.md",
-	autoOpenCards: false,
+	autoOpenCards: true,
 	noteCardsButton: true,
 	newTabActions: true,
 	headingLevel: 3,

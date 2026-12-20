@@ -2050,6 +2050,13 @@ export default class SectionCardsPlugin extends Plugin {
 		// ("locale", saved by every install); Monday is the default now. Choosing the
 		// language default again saves it as "language", which this leaves alone.
 		if ((this.settings.weekStart as string) === "locale") this.settings.weekStart = "monday";
+		// Reopening remembered notes as cards shipped off, and every install saved that
+		// off — so a note opened as cards came back in the editor. It's on by default
+		// now: switch it on once; turning it off afterwards sticks.
+		if (!this.settings.autoOpenCardsDefaulted) {
+			this.settings.autoOpenCards = true;
+			this.settings.autoOpenCardsDefaulted = true;
+		}
 	}
 
 	async saveSettings(): Promise<void> {

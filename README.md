@@ -876,7 +876,7 @@ would start a link, an embed, an image, code or HTML are escaped.
 | --- | --- |
 | Default note | Vault-relative path opened by the ribbon icon and command |
 | Open regular note as card button | A deck icon in every note's top-right that opens the note as cards in the same tab (on by default) |
-| Reopen remembered notes as cards | A note you've viewed as cards before opens in the cards view instead of the editor; a card's ↗ button still reaches the editor (off by default) |
+| Reopen remembered notes as cards | A note you've viewed as cards before opens in the cards view instead of the editor; a card's ↗ button still reaches the editor (on by default) |
 | Heading level | Which heading rank becomes a card (H1–H6) |
 | Only list heading levels the note contains | The toolbar's Card level picker offers just the levels the open note uses (every level when the note has no headings) |
 | Show unfiled text as a card / Unfiled card title | Text above the first heading (below any properties) becomes its own card, with a display-only title (off by default) |
