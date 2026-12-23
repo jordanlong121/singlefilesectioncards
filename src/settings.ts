@@ -248,6 +248,8 @@ export interface SectionCardsSettings {
 	noteCardsButton: boolean;
 	/** "Open section card file" and "Open default note as cards" on Obsidian's New tab screen. */
 	newTabActions: boolean;
+	/** The core Daily notes plugin's command opens today's card in the default note. */
+	dailyNotesCommand: boolean;
 	headingLevel: number;
 	/** Heading dropdown lists only the levels the open note contains (else always H1–H6). */
 	dynamicLevelOptions: boolean;
@@ -614,6 +616,7 @@ export const DEFAULT_SETTINGS: SectionCardsSettings = {
 	autoOpenCards: true,
 	noteCardsButton: true,
 	newTabActions: true,
+	dailyNotesCommand: false,
 	headingLevel: 3,
 	dynamicLevelOptions: true,
 	sortOrder: "asc",

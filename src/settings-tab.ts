@@ -50,6 +50,11 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 				control: { type: "toggle", key: "newTabActions" },
 			},
 			{
+				name: "Daily notes command opens today's card",
+				desc: "The core Daily notes plugin's Open today's daily note command, and its hotkey, open today's card in the default note, creating it if needed. That plugin's ribbon icon is not affected.",
+				control: { type: "toggle", key: "dailyNotesCommand" },
+			},
+			{
 				type: "group",
 				heading: "What becomes a card",
 				items: [
@@ -533,6 +538,7 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 		await super.setControlValue(key, value);
 		if (key === "noteCardsButton") this.plugin.syncNoteActions();
 		if (key === "newTabActions") this.plugin.syncNewTabActions();
+		if (key === "dailyNotesCommand") this.plugin.dailyCommand.sync();
 		if (key === "strikeNestedUnderDone") this.plugin.applyBodyClasses();
 		if (key === "toolbarStyle") this.plugin.applyToolbarStyle();
 		if (key === "fontScale" || key === "dividerFontScale") this.plugin.applyFontScale();

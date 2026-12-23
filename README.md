@@ -820,6 +820,25 @@ On the Calendar's 2 weeks, Week and Day ranges, the calendar first turns to the 
 that day, so the card (or its empty cell) is on screen to land on. The same goes for a link to a
 dated card and for *Open today's section*.
 
+## With the core Daily notes plugin
+
+Turn on **Daily notes command opens today's card** in settings, and the core plugin's *Open
+today's daily note* command — from the command palette or its hotkey — opens today's card in your
+default note, created first if it isn't there yet, the same as *Open today's section*. With no
+default note to open, the core command runs as usual.
+
+The core plugin's ribbon icon, its mobile quick action, and `obsidian://daily` links don't go
+through that command, so they still open the file the core plugin's own settings name. To point
+them at your single file too, set these under Settings → Daily notes:
+
+- **Date format** — your file's name, with the fixed words in square brackets: `[Daily Notes] YYYY`
+  for `Daily Notes 2026`.
+- **New file location** — the folder that file is in.
+
+The file then opens as cards if you've viewed it as cards before (*Reopen remembered notes as
+cards*), but today's card isn't created for you. With a year in the name, the core plugin starts a
+new file each January: change this plugin's *Default note* to match.
+
 ## Calendar feeds
 
 A note can follow a calendar. Give it the calendar's iCal (.ics) address and a day's events
@@ -883,6 +902,7 @@ would start a link, an embed, an image, code or HTML are escaped.
 | --- | --- |
 | Default note | Vault-relative path opened by the ribbon icon and command |
 | Open regular note as card button | A deck icon in every note's top-right that opens the note as cards in the same tab (on by default) |
+| Daily notes command opens today's card | The core Daily notes plugin's *Open today's daily note* command opens today's card in the default note (off by default) — see [With the core Daily notes plugin](#with-the-core-daily-notes-plugin) |
 | Reopen remembered notes as cards | A note you've viewed as cards before opens in the cards view instead of the editor; a card's ↗ button still reaches the editor (on by default) |
 | Heading level | Which heading rank becomes a card (H1–H6) |
 | Only list heading levels the note contains | The toolbar's Card level picker offers just the levels the open note uses (every level when the note has no headings) |

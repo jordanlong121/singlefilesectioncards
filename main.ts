@@ -26,6 +26,7 @@ import {
 } from "./src/settings";
 import { mo, parseSections, applyTemplatePlaceholders } from "./src/sections";
 import { isTodayTitle, dateHeadingCounts, bestDateLevel } from "./src/dates";
+import { DailyCommandRedirect } from "./src/dailycommand";
 import { TasksApiV1 } from "./src/tasks";
 import { noteFolderOf, folderOfPath, insertSection } from "./src/writes";
 import { parseFeed, type ParsedFeed } from "./src/icalfeed";
@@ -81,6 +82,18 @@ export default class SectionCardsPlugin extends Plugin {
 	readonly history = new NoteHistory();
 	/** The section embeds now on screen in ordinary notes (each adds and removes itself). */
 	readonly embeds = new Set<SectionEmbed>();
+	/** Hands the core Daily notes command to today's card, while its setting is on. */
+	readonly dailyCommand = new DailyCommandRedirect(
+		this.app,
+		() => this.settings.dailyNotesCommand,
+		() => {
+			// Without a default note there is no card to open: the core command runs as usual.
+			const path = normalizePath(this.settings.filePath ?? "");
+			if (!path || !(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) return false;
+			void this.openTodaySection();
+			return true;
+		},
+	);
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -440,6 +453,7 @@ export default class SectionCardsPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncNoteActions()));
 		// The New tab screen's buttons gain the cards ones, in every empty tab.
 		this.app.workspace.onLayoutReady(() => this.syncNewTabActions());
+		this.app.workspace.onLayoutReady(() => this.dailyCommand.start());
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncNewTabActions()));
 		// The toolbars' dashboard sidebar buttons follow the sidebar however it opens or closes.
 		this.registerEvent(
@@ -666,6 +680,7 @@ export default class SectionCardsPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.dailyCommand.stop();
 		setNoteRecorder(null);
 		if (this.emptyViewPatch) {
 			this.emptyViewPatch.proto.updateActions = this.emptyViewPatch.original;
