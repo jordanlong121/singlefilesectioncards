@@ -3,6 +3,9 @@ import process from "process";
 import { builtinModules } from "node:module";
 
 const prod = process.argv[2] === "production";
+// `npm run build:internal`: the features kept out of releases, built to its own ignored
+// file so the committed main.js is always the public build.
+const internal = process.argv.includes("internal");
 
 const context = await esbuild.context({
 	entryPoints: ["main.ts"],
@@ -31,7 +34,8 @@ const context = await esbuild.context({
 	logLevel: "info",
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
-	outfile: "main.js",
+	outfile: internal ? "internal/main.js" : "main.js",
+	define: { INTERNAL_BUILD: String(internal) },
 	minify: prod,
 });
 

@@ -873,7 +873,7 @@ export class ShortcutsModal extends Modal {
 			[
 				"Layout and view",
 				[
-					["1–6", "Show that heading level as cards (on the Calendar, 2 is the 2 weeks range)"],
+					["1–6", "Show that heading level as cards (on the Calendar, 2 is the 2 weeks range and 5 the Work week range)"],
 					["L / Shift+L", "Cycle the layouts forwards / backwards"],
 					["C", "Switch to the Calendar layout"],
 					["V", "Cycle the view modes: default / hierarchy / dividers"],

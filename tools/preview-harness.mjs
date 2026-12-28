@@ -156,7 +156,7 @@ const CAL_SORT_LABELS = { asc: "Ascending", desc: "Descending", doc: "Ascending"
 /* CAL_RANGE=month|week|day stages the Calendar's range picker — the whole scrolling
    wall of months, one week, or one day. CAL_ANCHOR=<ISO> picks which one. */
 const CAL_RANGE = process.env.CAL_RANGE ?? "month";
-const CAL_RANGE_LABELS = { month: "Month", "2weeks": "2 weeks", week: "Week", day: "Day" };
+const CAL_RANGE_LABELS = { month: "Month", "2weeks": "2 weeks", week: "Week", "5days": "Work week", day: "Day" };
 
 /* The canvas tray's fold, save-layout and delete-layout icons, and the Day Planner's
    sticky-window icon, copied from the live app. */
@@ -273,7 +273,7 @@ function calendarHtml() {
 		// WEEK_START=monday mirrors the plugin's "Start the week on" setting.
 		const firstDow = process.env.WEEK_START === "monday" ? 1 : 0;
 		const start = shift(anchor, -((dowOf(anchor) - firstDow + 7) % 7));
-		const span = CAL_RANGE === "2weeks" ? 14 : CAL_RANGE === "week" ? 7 : 0;
+		const span = CAL_RANGE === "2weeks" ? 14 : CAL_RANGE === "week" || CAL_RANGE === "5days" ? 7 : 0;
 		const days = span ? Array.from({ length: span }, (_, i) => shift(start, i)) : [anchor];
 		const weekend = (iso) => dowOf(iso) === 0 || dowOf(iso) === 6;
 		// 2 weeks: the second week's first cell in each run starts past the spacer track.
@@ -290,6 +290,17 @@ function calendarHtml() {
 <div class="section-cards-grid">
 ${calNavHtml(days)}
 ${cell(days[0], false)}
+</div>
+<div class="section-cards-tray"></div>`;
+		}
+		// Work week: each day under its own name, weekdays first — the grid flows them down
+		// the left column, then the right, the weekend sharing the last slot.
+		if (CAL_RANGE === "5days") {
+			const ordered = [...days.filter((iso) => !weekend(iso)), ...days.filter(weekend)];
+			return `<div class="section-cards-pinned"></div>
+<div class="section-cards-grid">
+${calNavHtml(days)}
+${ordered.map((iso) => `<div class="sc-cal-dow${weekend(iso) ? " is-wknd" : ""}">${DOW[dowOf(iso)]}</div>\n${cell(iso, weekend(iso))}`).join("\n")}
 </div>
 <div class="section-cards-tray"></div>`;
 		}

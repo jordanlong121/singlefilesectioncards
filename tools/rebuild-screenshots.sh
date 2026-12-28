@@ -62,7 +62,7 @@ shoot bs custom brainstorm-custom 1440,800
 
 echo "calendar ranges"
 stage cal; cp "$REPO/tools/calendar-layout-note.md" "$WROOT/cal/Daily Notes 2026.md"
-for r in month 2weeks week day; do
+for r in month 2weeks week 5days day; do
 	harness cal NOTE="$WROOT/cal/Daily Notes 2026.md" CAL_RANGE=$r
 	name=$([ "$r" = month ] && echo calendar || echo "calendar-$r"); shoot cal calendar "$name" 1280,760
 done

@@ -29,7 +29,7 @@ import {
 } from "./blocks";
 import { plannerCards } from "./planner";
 import { mergeFeedLines } from "./icalfeed";
-import { demoteSection, nestBoundaries, nestInsertLine, spliceSection } from "./nesting";
+import { demoteSection, nestBoundaries, nestInsertLine, spliceSection, textBoundaries } from "./nesting";
 import { LinkEdit, applyLinkEdits } from "./headinglinks";
 
 /** Delete a block at write time, re-locating the section and verifying the block's text. */
@@ -1273,6 +1273,56 @@ export async function nestSectionsInFile(
 		out = spliceSection(out, start + at, joined);
 		result = { ok: true, level: level + 1 };
 		return out.join(eol);
+	});
+	return result;
+}
+
+/**
+ * Move the unfiled card's text — what sits above the first heading — into a card. It has
+ * no heading, and none is made up for it: the text goes in as it is, at the boundary
+ * nestInsertLine picks among textBoundaries for a drop before target body line `dropLine`.
+ * Refused, with nothing written, when the text holds a Card Flip marker, as nesting is.
+ */
+export async function moveUnfiledIntoSection(
+	app: App,
+	file: TFile,
+	level: number,
+	unfiled: Section,
+	target: Section,
+	dropLine: number,
+	flipMarker: string,
+): Promise<NestResult> {
+	let result: NestResult = { ok: false, reason: "missing" };
+	await processNote(app, file, "Move unfiled text", (data) => {
+		const eol = data.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+		const out = data.split(/\r?\n/);
+		const from = locateCard(out, level, unfiled);
+		if (!from || !locateCard(out, level, target)) {
+			result = { ok: false, reason: "missing" };
+			return data;
+		}
+		const text = out.slice(from.startLine, from.endLine);
+		if (flipMarker && flipMarkerLine(text, flipMarker) >= 0) {
+			result = { ok: false, reason: "has-back", title: unfiled.title };
+			return data;
+		}
+		out.splice(from.startLine, text.length);
+		// The blank lines that set the text off from the first heading go with it, but for
+		// one below the properties.
+		const gap = from.startLine;
+		const blank = (i: number) => i < 0 || (i < out.length && out[i].trim() === "");
+		while (gap < out.length && blank(gap) && (blank(gap - 1) || blank(gap + 1))) out.splice(gap, 1);
+		const into = locateCard(out, level, target);
+		if (!into) {
+			result = { ok: false, reason: "missing" };
+			return data;
+		}
+		const start = bodyStartLine(into);
+		const body = out.slice(start, into.endLine);
+		const markerAt = flipMarker ? flipMarkerLine(body, flipMarker) : -1;
+		const front = markerAt < 0 ? body : body.slice(0, markerAt);
+		result = { ok: true, level };
+		return spliceSection(out, start + nestInsertLine(textBoundaries(front), dropLine), text).join(eol);
 	});
 	return result;
 }

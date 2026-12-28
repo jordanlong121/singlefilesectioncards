@@ -197,14 +197,16 @@ export const HEAT_METRIC_OPTIONS: [HeatMetric, string][] = [
 ];
 
 /** How much of the calendar the Calendar layout shows at once. "month" is the
- * scrolling wall of whole months; "2weeks", "week" and "day" show one range with arrows. */
-export type CalendarRange = "month" | "2weeks" | "week" | "day";
+ * scrolling wall of whole months; "2weeks", "week", "5days" and "day" show one range with
+ * arrows. "5days" is a week too, laid out as a planner page: the weekdays big, the weekend small. */
+export type CalendarRange = "month" | "2weeks" | "week" | "5days" | "day";
 
 /** The range picker's choices, widest first: value, label, and the tooltip hint. */
 export const CALENDAR_RANGE_OPTIONS: [CalendarRange, string, string][] = [
 	["month", "Month", "Every month between the first and last dated card, scrolling (M)"],
 	["2weeks", "2 weeks", "Two weeks side by side — the arrows, and , and ., step one week at a time (2)"],
 	["week", "Week", "One week at a time — , and . step weeks (W)"],
+	["5days", "Work week", "One week as a planner page: Monday to Wednesday down the left, Thursday and Friday down the right, the weekend sharing the last slot — , and . step weeks (5)"],
 	["day", "Day", "One day at a time, filling the pane — , and . step days (D)"],
 ];
 
@@ -212,6 +214,7 @@ export const CALENDAR_RANGE_ICONS: Record<CalendarRange, [string, string]> = {
 	month: ["calendar", "calendar"],
 	"2weeks": ["columns-2", "calendar-range"],
 	week: ["calendar-range", "calendar-days"],
+	"5days": ["layout-panel-left", "calendar-days"],
 	day: ["calendar-days", "calendar"],
 };
 
@@ -220,6 +223,7 @@ export const CALENDAR_RANGE_KEYS: Record<CalendarRange, string> = {
 	month: "M",
 	"2weeks": "2",
 	week: "W",
+	"5days": "5",
 	day: "D",
 };
 
@@ -266,6 +270,9 @@ export interface SectionCardsSettings {
 	undatedSection: string;
 	/** Show text above the file's first heading as its own card. */
 	unfiledEnabled: boolean;
+	/** Set once the unfiled card's default (on) has been applied to this install, as with
+	 * autoOpenCardsDefaulted: it shipped off, and every install saved that off. */
+	unfiledDefaulted?: boolean;
 	/** Show the note's properties (frontmatter) as a card of their own, first on the wall. */
 	propertiesEnabled: boolean;
 	/** That card's display-only title. */
@@ -371,6 +378,8 @@ export interface PerFileView extends ViewSettings {
 	hierWidth?: number;
 	/** Table: cell text wraps onto several lines instead of one clipped line. */
 	tableWrap?: boolean;
+	/** Tree: nodes show as much of their text as fits the pane, not one clipped line. */
+	treeFull?: boolean;
 	/** Heatmap: the span shown, what shades a day, and the tag when that's a tag. */
 	heatRange?: HeatRange;
 	heatMetric?: HeatMetric;
@@ -388,6 +397,8 @@ export interface PerFileView extends ViewSettings {
 	containsDates?: boolean;
 	/** Per-card colors by heading line; values are CARD_COLORS names. */
 	colors?: Record<string, string>;
+	/** The color of this note's cards tab, a CARD_COLORS name (right-click the tab). */
+	tabColor?: string;
 	/** Cards showing their back (Card Flip), by heading line. */
 	flipped?: string[];
 	/** Cards collapsed to their title bar, by heading line. */
@@ -626,7 +637,7 @@ export const DEFAULT_SETTINGS: SectionCardsSettings = {
 	newCardFormat: "YYYY-MM-DD, dddd",
 	newCardPlacement: "logical",
 	undatedSection: "",
-	unfiledEnabled: false,
+	unfiledEnabled: true,
 	propertiesEnabled: false,
 	propertiesTitle: "Properties",
 	unfiledTitle: "_Unfiled_",

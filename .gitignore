@@ -3,5 +3,6 @@ test/.tmp/
 *.log
 .DS_Store
 harness-out/
+internal/
 sample-vault/.obsidian/
 __pycache__/

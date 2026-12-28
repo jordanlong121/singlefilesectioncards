@@ -42,7 +42,20 @@ If this plugin is useful to you, you can support its development:
 
 <a href="https://buymeacoffee.com/zippydo"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="42"></a>
 
-## New in 2.7.0
+## New in 2.7.4
+
+**A Work week on the Calendar.** One week as a planner page: Monday to Wednesday down the left,
+Thursday and Friday down the right, and the weekend sharing the last slot. Pick it from the
+range picker, or press `5` while the Calendar is showing. See [Calendar](#calendar).
+
+![The Calendar's Work week range: Monday to Wednesday down the left, Thursday and Friday down the right, Saturday and Sunday sharing the bottom-right slot](screenshots/calendar-5days.png)
+
+Also since 2.7.3: **Full text** on the [Tree](#tree) grows its nodes to show their text; a cards
+tab can have a [color](#card-colors); the unfiled card is on by default and can be dragged into
+another card; and the core Daily notes command can
+[open today's card](#with-the-core-daily-notes-plugin).
+
+### New in 2.7.0
 
 **Embedded cards.** Embed cards from one note into another. Use filters and rules to
 dynamically include or exclude content: by tag, text, tasks, date, color or parent heading,
@@ -247,10 +260,10 @@ cell ringed even when it has no card yet. Click an empty day to start its card, 
 card onto another day to move it. Needs date headings.
 
 A **range** picker in the toolbar says how much of the calendar one screen holds: a month,
-two weeks, a week, or a day — or press `M`, `2`, `W` or `D` while the Calendar is showing
+two weeks, a week, a work week, or a day — or press `M`, `2`, `W`, `5` or `D` while the Calendar is showing
 (`C` switches to the Calendar from any layout), or pick one under **Layouts → Calendar** in the
 ☰ or any right-click menu, which switches to the Calendar in that range. The range is remembered per note. Month and
-2 weeks shrink their cards to fit their narrow day cells; Week and Day read at the ordinary
+2 weeks shrink their cards to fit their narrow day cells; Week, Work week and Day read at the ordinary
 card size.
 
 **Month** — every month between the first and last dated card, scrolling, under a pinned row
@@ -272,20 +285,26 @@ just moves to the other side.
 
 ![The Calendar's 2 weeks range: two weeks of weekdays across the top, each weekend beneath its week](screenshots/calendar-2weeks.png)
 
+**Work week** — the same week as a planner page, in two columns: Monday, Tuesday and Wednesday
+down the left, Thursday and Friday down the right, and Saturday and Sunday sharing the last
+slot, bottom right, at half the width each.
+
+![The Calendar's Work week range: Monday to Wednesday down the left, Thursday and Friday down the right, Saturday and Sunday sharing the bottom-right slot](screenshots/calendar-5days.png)
+
 **Day** — one day, filling the pane.
 
-In 2 weeks, Week and Day, a click on a day's card edits it in place, like a card in any other
+In 2 weeks, Week, Work week and Day, a click on a day's card edits it in place, like a card in any other
 layout; a Month cell is too small for that, so a click there opens the day big first.
 
 ![The Calendar's Day range: one day's card filling the pane](screenshots/calendar-day.png)
 
-2 weeks, Week and Day carry a row of arrows: ‹ and › walk a week (or, for Day, a day) at a
+2 weeks, Week, Work week and Day carry a row of arrows: ‹ and › walk a week (or, for Day, a day) at a
 time — as do the `,` and `.` keys — and **Today** comes back once you've wandered off. They
 walk past the note's dated days too: that's how a day the note has never mentioned gets its
 card.
 
 Hover a day and an ↗ appears in its top corner: it opens the note at that day's heading.
-On the Week and 2 weeks ranges a magnifier sits beside it and makes the day's card big, like the
+On the Week, Work week and 2 weeks ranges a magnifier sits beside it and makes the day's card big, like the
 action strip's on the Grid; the **✕** in the big card's top corner (or `Esc`) brings it back.
 
 ### Dashboard
@@ -349,7 +368,11 @@ the rows, and the wrap button shows each row's text in full.
 ### Tree
 
 The same outline as nodes branching to the right. Click a node to edit its text, right-click
-for its color or a rename, and fold branches with the chevrons.
+for its color or a rename, and fold branches with the chevrons. **Full text**, in the bar above
+the tree, grows the nodes to show their text, tasks and links included, as far as the window has
+room: the tree fits its height with no scrolling down, and a text cut short fades out (click the
+node for all of it, or fold branches to make room). A note with more headings than fit at one line
+each still scrolls. Remembered per note.
 
 ![Tree](screenshots/tree.png)
 
@@ -408,6 +431,10 @@ moves one level down (H3 → H4), with any headings inside it. It lands at the f
 or the card's end, after where you drop it — never between two lines of text, which would pull
 them under its heading. Nesting works in any sort order and with a selection of cards; a card
 with a back side (Card Flip), or one already holding an H6 heading, can't be nested.
+
+The **\_Unfiled\_** card — the text above the note's first heading — can be dragged into a card's
+body too. It has no heading, so it goes in as plain text, between the paragraphs where you drop it
+(after a list, never through one), and the \_Unfiled\_ card goes away.
 
 ## Undo
 
@@ -691,6 +718,12 @@ Style Settings everything simply uses the defaults.
 Every card's title bar has a palette button offering nine colors, which tint the card's border and
 title bar in every layout. Colors are remembered per note in the plugin's data.
 
+The tab can have a color too: right-click a cards tab and pick one from **Tab color**. It uses the
+same nine colors, belongs to the note — so it's there whenever that note is open as cards — and
+**No color** clears it. The tab in front shows the full color, the others a tint of it. After a
+restart, a background tab shows its color at once, but offers the menu item only once you've
+clicked into it.
+
 ## Card Flip
 
 A card can have two faces. Put the **back-side marker** on its own line and everything above it is
@@ -906,12 +939,12 @@ would start a link, an embed, an image, code or HTML are escaped.
 | Reopen remembered notes as cards | A note you've viewed as cards before opens in the cards view instead of the editor; a card's ↗ button still reaches the editor (on by default) |
 | Heading level | Which heading rank becomes a card (H1–H6) |
 | Only list heading levels the note contains | The toolbar's Card level picker offers just the levels the open note uses (every level when the note has no headings) |
-| Show unfiled text as a card / Unfiled card title | Text above the first heading (below any properties) becomes its own card, with a display-only title (off by default) |
+| Show unfiled text as a card / Unfiled card title | Text above the first heading (below any properties) becomes its own card, with a display-only title (on by default) |
 | Show properties as a card / Properties card title | The note's properties (frontmatter) become the first card, as a table of names and values; editing the card edits the raw properties text. Display-only title (off by default) |
 | Jump to today's card | Scroll to today's card when a note opens in the view (on by default; needs the note's Dates checkbox) |
 | Keep pinned cards on screen | Pinned cards stay on screen while the rest scroll — below the toolbar, or left of the row in Vertical (on by default; not in Custom Grid) |
 | Mark cards with due tasks | Amber badge and edge for cards with an open task due today, red for overdue (Tasks 📅 or Dataview due fields); click the badge to jump to the first overdue task |
-| Card colors | Each of the nine card colors' RGB value and label, with preset palettes to apply in one pick |
+| Card colors | Pick one of the nine card colors, then set its RGB value and label; preset palettes replace all nine in one pick |
 | Card Flip | Flip-over button on cards that hold the back-side marker line; the marker text itself (default `%% flip %%`) |
 | Default sort | A→Z, Z→A, or document order |
 | Default layout | Grid, Grid Aligned, Tight, Horizontal, Vertical, Custom Grid |
@@ -931,7 +964,7 @@ would start a link, an embed, an image, code or HTML are escaped.
 | Date detection format | An extra moment pattern that marks a heading as a date, with `*` wildcards for text around it (`*MMMM D, YYYY*`) |
 | Start the week on | First day of the Calendar layout's weeks: Monday (default), Sunday, or the language default. A Sunday start puts Sunday before Saturday in the Week range's weekend band, and the Calendar warns about it and offers a one-click fix |
 | Heading for a day's events | The heading a [calendar feed](#calendar-feeds) writes a day's events under, one level below the card (default *Calendar*) |
-| Where the heading goes | Where a day's card gets the feed heading the first time: the bottom of the card, or the top, under its title (default bottom) |
+| Where the heading goes | Where a day's card gets the feed heading the first time: the bottom of the card, or the top, under its title (default bottom). It then stays where it is, and you can move it by hand. At the top, the card's own text ends up under the feed heading unless it has a heading of its own |
 | Write events as tasks | Feed events as open tasks instead of plain bullets; a ticked one stays ticked through updates (off by default) |
 | Update today's card when the note opens | Fetch the note's feed and update today's card the first time the note opens as cards in a session (off by default) |
 | Automatically add new calendar events | The first time the note opens as cards in a session, update every dated card from today on and make a card for each day with events that has none, as far ahead as the next setting says (off by default) |

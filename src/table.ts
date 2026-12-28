@@ -250,3 +250,47 @@ export function filterTableOutline(outline: TableOutline, lines: string[], query
 	const depthOf = (nodes: TableNode[]): number => (nodes.length ? 1 + Math.max(...nodes.map((n) => depthOf(n.children))) : 0);
 	return { preamble, roots, depth: depthOf(roots) };
 }
+
+/** A Tree node as fitTree sees it, in px: its card's full height and the least it can
+ * take (its title and one line), the margin around the pair of it and its branch, and
+ * the branch's open nodes. `cap` is the answer: the height the card gets. */
+export interface FitNode {
+	natural: number;
+	min: number;
+	pad: number;
+	kids: FitNode[];
+	cap?: number;
+}
+
+/** The height a node and its branch take with every card held to `limit`. */
+function fitHeight(node: FitNode, limit: number): number {
+	const own = Math.max(Math.min(node.natural, limit), Math.min(node.natural, node.min));
+	return node.pad + Math.max(own, node.kids.reduce((sum, kid) => sum + fitHeight(kid, limit), 0));
+}
+
+/**
+ * Share `height` out among a Tree's cards so the tree fits in it: every card in a column
+ * is held to the same limit, the most that fits, and a card needing less takes only what
+ * it needs. Worked out branch by branch, so one crowded branch doesn't shrink the rest.
+ * When even the least of each is too much, the least is what they get.
+ */
+export function fitTree(nodes: FitNode[], height: number): void {
+	if (!nodes.length) return;
+	const total = (limit: number) => nodes.reduce((sum, node) => sum + fitHeight(node, limit), 0);
+	const tallest = (list: FitNode[]): number => list.reduce((most, n) => Math.max(most, n.natural, tallest(n.kids)), 0);
+	let limit = tallest(nodes);
+	if (total(limit) > height) {
+		let low = 0;
+		for (let i = 0; i < 24; i++) {
+			const mid = (low + limit) / 2;
+			if (total(mid) > height) limit = mid;
+			else low = mid;
+		}
+		limit = low;
+	}
+	for (const node of nodes) {
+		const room = fitHeight(node, limit) - node.pad;
+		node.cap = Math.min(node.natural, room);
+		fitTree(node.kids, room);
+	}
+}

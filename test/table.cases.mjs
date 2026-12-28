@@ -1,5 +1,5 @@
 // The Table and Tree layouts' model: the note's outline and its rows.
-import { parseTableOutline, tableRows, tableLineText, tableWrapText, tableOneLineMarkdown, filterTableOutline, searchFold } from "./.tmp/main.js";
+import { parseTableOutline, tableRows, tableLineText, tableWrapText, tableOneLineMarkdown, filterTableOutline, searchFold, fitTree } from "./.tmp/main.js";
 import assert from "assert";
 import { t } from "./harness.mjs";
 
@@ -167,4 +167,31 @@ t("filterTableOutline and searchFold: accents don't matter, as in Obsidian 1.15'
   const o = parseTableOutline(N);
   assert.deepEqual(filterTableOutline(o, N, "cafe").roots.map((r) => r.title), ["Café plans"]);
   assert.deepEqual(filterTableOutline(o, N, "CAFÉ").roots.map((r) => r.title), ["Café plans"]);
+});
+
+t("fitTree: the cards share the pane's height, each branch by its own crowding", () => {
+  const n = (natural, kids = []) => ({ natural, min: Math.min(natural, 48), pad: 8, kids });
+  const height = (x) => x.pad + Math.max(x.cap, x.kids.reduce((s, k) => s + height(k), 0));
+  const sum = (list) => list.reduce((s, x) => s + height(x), 0);
+  // Room for all: nothing is held back.
+  const roomy = [n(100, [n(60), n(200)])];
+  fitTree(roomy, 700);
+  assert.deepEqual([roomy[0].cap, ...roomy[0].kids.map((k) => k.cap)], [100, 60, 200]);
+  // Too tall: the short one keeps its height, the long two split the rest, and it fits.
+  const tight = [n(2000, [n(60), n(900), n(1500)])];
+  fitTree(tight, 700);
+  const [a, b, c] = tight[0].kids.map((k) => k.cap);
+  assert.equal(a, 60);
+  assert.ok(Math.abs(b - c) < 0.1 && b > 300, `${b} ${c}`);
+  assert.ok(sum(tight) <= 700 && sum(tight) > 699, String(sum(tight)));
+  assert.ok(tight[0].cap > 680, "the parent has its whole column to itself");
+  // One crowded branch leaves the other's card its share.
+  const mixed = [n(50, Array.from({ length: 6 }, () => n(400))), n(50, [n(400)])];
+  fitTree(mixed, 700);
+  assert.ok(sum(mixed) <= 700);
+  // More headings than fit: the least of each, and the pane has to scroll.
+  const many = Array.from({ length: 40 }, () => n(300));
+  fitTree(many, 700);
+  assert.ok(many.every((x) => x.cap === 48));
+  fitTree([], 700);
 });

@@ -1180,6 +1180,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-open {
 }
 
 .is-cal-week .section-card:not(.is-maximized) > .sc-cal-zoom,
+.is-cal-5days .section-card:not(.is-maximized) > .sc-cal-zoom,
 .is-cal-2weeks .section-card:not(.is-maximized) > .sc-cal-zoom {
 	display: inline-flex;
 	align-items: center;
@@ -1204,6 +1205,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-open {
 }
 
 .is-cal-week .section-card:not(.is-maximized):hover > .sc-cal-zoom,
+.is-cal-5days .section-card:not(.is-maximized):hover > .sc-cal-zoom,
 .is-cal-2weeks .section-card:not(.is-maximized):hover > .sc-cal-zoom,
 .section-card:not(.is-maximized) > .sc-cal-zoom:focus-visible {
 	opacity: 1;
@@ -1274,6 +1276,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 }
 
 .is-cal-week .section-card:not(.is-maximized) > .section-card-header,
+.is-cal-5days .section-card:not(.is-maximized) > .section-card-header,
 .is-cal-2weeks .section-card:not(.is-maximized) > .section-card-header,
 .is-cal-day .section-card:not(.is-maximized) > .section-card-header {
 	display: none;
@@ -1367,6 +1370,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
    The pane becomes a flex column, as the Rolodex's does, so the grid can take
    whatever the toolbar leaves — the base view is a plain scrolling block. */
 .workspace-leaf-content .view-content.section-cards-view.is-cal-week,
+.workspace-leaf-content .view-content.section-cards-view.is-cal-5days,
 .workspace-leaf-content .view-content.section-cards-view.is-cal-2weeks,
 .workspace-leaf-content .view-content.section-cards-view.is-cal-day {
 	display: flex;
@@ -1376,6 +1380,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 
 /* Nothing scrolls under it any more, so the toolbar is a plain first row. */
 .is-cal-week .section-cards-toolbar,
+.is-cal-5days .section-cards-toolbar,
 .is-cal-2weeks .section-cards-toolbar,
 .is-cal-day .section-cards-toolbar {
 	position: static;
@@ -1383,6 +1388,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 }
 
 .is-cal-week .section-cards-grid,
+.is-cal-5days .section-cards-grid,
 .is-cal-2weeks .section-cards-grid,
 .is-cal-day .section-cards-grid {
 	flex: 1 1 auto;
@@ -1468,6 +1474,36 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 	opacity: 0.6;
 }
 
+/* Work week (is-cal-5days): the week as a planner page. Two columns of three slots — Monday to
+   Wednesday down the left, Thursday and Friday down the right — with the weekend
+   sharing the last slot as two half-width days. Four tracks, so a weekday spans two
+   and a weekend day one. The days arrive weekdays first, each under its own name, and
+   flow down a column before starting the next: the nav row is pinned across the top,
+   three name-and-day pairs fill the left half, two the right, and the weekend's two
+   narrow pairs take the last slot's two tracks.
+   Rows: the nav, then a day's name and the day, three times. */
+.is-cal-5days .section-cards-grid {
+	grid-auto-flow: column;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	grid-template-rows: auto repeat(3, auto minmax(var(--sfsc-cal-cell, 112px), 1fr));
+}
+
+.is-cal-5days .sc-cal-nav {
+	grid-row: 1;
+}
+
+.is-cal-5days .sc-cal-dow,
+.is-cal-5days .section-cards-grid .section-card,
+.is-cal-5days .sc-cal-blank {
+	grid-column: span 2;
+}
+
+.is-cal-5days .sc-cal-dow.is-wknd,
+.is-cal-5days .section-cards-grid .section-card.is-cal-wknd,
+.is-cal-5days .sc-cal-blank.is-cal-wknd {
+	grid-column: span 1;
+}
+
 /* One day is one column, under its nav row. */
 .is-cal-day .section-cards-grid {
 	grid-template-columns: minmax(0, 1fr);
@@ -1475,9 +1511,11 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 }
 
 .is-cal-week .section-cards-grid .section-card,
+.is-cal-5days .section-cards-grid .section-card,
 .is-cal-2weeks .section-cards-grid .section-card,
 .is-cal-day .section-cards-grid .section-card,
 .is-cal-week .sc-cal-blank,
+.is-cal-5days .sc-cal-blank,
 .is-cal-2weeks .sc-cal-blank,
 .is-cal-day .sc-cal-blank {
 	height: 100%;
@@ -1493,6 +1531,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
    second sticky row would sit on top of the nav row's. Here the row names each day
    in full ("Wed, Oct 14") and is the slot's only heading, so it reads at full strength. */
 .is-cal-week .sc-cal-dow,
+.is-cal-5days .sc-cal-dow,
 .is-cal-2weeks .sc-cal-dow,
 .is-cal-day .sc-cal-dow {
 	position: static;
@@ -1501,6 +1540,7 @@ body.is-mobile .is-layout-calendar .section-card > .sc-cal-zoom {
 }
 
 .is-cal-week .sc-cal-dow.is-today,
+.is-cal-5days .sc-cal-dow.is-today,
 .is-cal-2weeks .sc-cal-dow.is-today {
 	color: var(--text-accent);
 }
@@ -2301,6 +2341,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="red"],
 .sfsc-embed[data-sfsc-color="red"],
+.workspace-tab-header[data-sfsc-color="red"],
 .sfsc-embed-sub[data-sfsc-color="red"],
 .section-cards-tray-tile[data-sfsc-color="red"],
 .sfsc-planner-head[data-sfsc-color="red"],
@@ -2316,6 +2357,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="orange"],
 .sfsc-embed[data-sfsc-color="orange"],
+.workspace-tab-header[data-sfsc-color="orange"],
 .sfsc-embed-sub[data-sfsc-color="orange"],
 .section-cards-tray-tile[data-sfsc-color="orange"],
 .sfsc-planner-head[data-sfsc-color="orange"],
@@ -2331,6 +2373,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="yellow"],
 .sfsc-embed[data-sfsc-color="yellow"],
+.workspace-tab-header[data-sfsc-color="yellow"],
 .sfsc-embed-sub[data-sfsc-color="yellow"],
 .section-cards-tray-tile[data-sfsc-color="yellow"],
 .sfsc-planner-head[data-sfsc-color="yellow"],
@@ -2346,6 +2389,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="green"],
 .sfsc-embed[data-sfsc-color="green"],
+.workspace-tab-header[data-sfsc-color="green"],
 .sfsc-embed-sub[data-sfsc-color="green"],
 .section-cards-tray-tile[data-sfsc-color="green"],
 .sfsc-planner-head[data-sfsc-color="green"],
@@ -2361,6 +2405,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="cyan"],
 .sfsc-embed[data-sfsc-color="cyan"],
+.workspace-tab-header[data-sfsc-color="cyan"],
 .sfsc-embed-sub[data-sfsc-color="cyan"],
 .section-cards-tray-tile[data-sfsc-color="cyan"],
 .sfsc-planner-head[data-sfsc-color="cyan"],
@@ -2376,6 +2421,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="blue"],
 .sfsc-embed[data-sfsc-color="blue"],
+.workspace-tab-header[data-sfsc-color="blue"],
 .sfsc-embed-sub[data-sfsc-color="blue"],
 .section-cards-tray-tile[data-sfsc-color="blue"],
 .sfsc-planner-head[data-sfsc-color="blue"],
@@ -2391,6 +2437,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="purple"],
 .sfsc-embed[data-sfsc-color="purple"],
+.workspace-tab-header[data-sfsc-color="purple"],
 .sfsc-embed-sub[data-sfsc-color="purple"],
 .section-cards-tray-tile[data-sfsc-color="purple"],
 .sfsc-planner-head[data-sfsc-color="purple"],
@@ -2406,6 +2453,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="pink"],
 .sfsc-embed[data-sfsc-color="pink"],
+.workspace-tab-header[data-sfsc-color="pink"],
 .sfsc-embed-sub[data-sfsc-color="pink"],
 .section-cards-tray-tile[data-sfsc-color="pink"],
 .sfsc-planner-head[data-sfsc-color="pink"],
@@ -2421,6 +2469,7 @@ body.is-mobile .section-cards-hier-col {
 
 .section-card[data-sfsc-color="gray"],
 .sfsc-embed[data-sfsc-color="gray"],
+.workspace-tab-header[data-sfsc-color="gray"],
 .sfsc-embed-sub[data-sfsc-color="gray"],
 .section-cards-tray-tile[data-sfsc-color="gray"],
 .sfsc-planner-head[data-sfsc-color="gray"],
@@ -2439,6 +2488,7 @@ body.is-mobile .section-cards-hier-col {
    mode, like the theme's own bars, unless the color itself is genuinely dark. */
 .section-card[data-sfsc-color],
 .sfsc-embed[data-sfsc-color],
+.workspace-tab-header[data-sfsc-color],
 .sfsc-embed-sub[data-sfsc-color],
 .section-cards-tray-tile[data-sfsc-color],
 .sfsc-planner-head[data-sfsc-color],
@@ -2450,6 +2500,7 @@ body.is-mobile .section-cards-hier-col {
 
 body.theme-light .section-card[data-sfsc-color],
 body.theme-light .sfsc-embed[data-sfsc-color],
+body.theme-light .workspace-tab-header[data-sfsc-color],
 body.theme-light .sfsc-embed-sub[data-sfsc-color],
 body.theme-light .section-cards-tray-tile[data-sfsc-color],
 body.theme-light .sfsc-planner-head[data-sfsc-color],
@@ -2478,6 +2529,31 @@ body.theme-light .sfsc-swatch {
 
 .section-cards-tray-tile[data-sfsc-color] {
 	box-shadow: inset 3px 0 0 rgb(var(--sfsc-c));
+}
+
+/* A colored cards tab (right-click the tab → Tab color). Set through Obsidian's own tab
+   variables, so the active tab's curved corners and the theme's tab shape follow. The
+   tab in front wears the full color; the others a tint, so it's still clear which is which. */
+.workspace-tab-header[data-sfsc-color] {
+	--tab-background: rgba(var(--sfsc-c), 0.35);
+	--tab-background-hover: rgba(var(--sfsc-c), 0.5);
+	--tab-background-active: rgb(var(--sfsc-c));
+	background-color: var(--tab-background);
+}
+
+.workspace-tab-header[data-sfsc-color]:not(.is-active) .workspace-tab-header-inner-title,
+.workspace-tab-header[data-sfsc-color]:not(.is-active) .workspace-tab-header-inner-icon {
+	color: var(--text-normal);
+}
+
+.workspace-tab-header[data-sfsc-color].is-active {
+	--tab-text-color-active: var(--sfsc-fg);
+	--tab-text-color-focused-active: var(--sfsc-fg);
+	--tab-text-color-focused-active-current: var(--sfsc-fg);
+	--tab-text-color-focused-highlighted: var(--sfsc-fg);
+	--icon-color: var(--sfsc-fg);
+	--icon-color-hover: var(--sfsc-fg);
+	background-color: var(--tab-background-active);
 }
 
 /* Swatch dot in the color menu's item titles. */
@@ -3586,6 +3662,88 @@ body.is-mobile .is-layout-binder .section-card-body{
 
 .sc-tree-text.is-empty {
 	display: none;
+}
+
+/* Full text (the bar's toggle): a node grows to its whole text, or to its share of the
+   pane's height (max-height, set by fitTreeToPane) if that's less, so the whole tree
+   fits without scrolling down. A text cut short fades out; a click opens all of it. */
+.is-tree-full .sc-tree-node {
+	display: flex;
+	flex-direction: column;
+}
+
+.is-tree-full .sc-tree-head {
+	flex: 0 0 auto;
+}
+
+.is-tree-full .sc-tree-title {
+	flex-shrink: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.is-tree-full .sc-tree-head > .sc-tree-title {
+	flex-shrink: 1;
+}
+
+.is-tree-full .sc-tree-text {
+	flex: 0 1 auto;
+	min-height: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	overflow: hidden;
+}
+
+.is-tree-full .sc-tree-text.is-cut {
+	mask-image: linear-gradient(to bottom, #000 calc(100% - min(1.4em, 35%)), transparent);
+}
+
+.is-tree-full .sc-tree-text .sc-table-md {
+	font-size: inherit;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md > :first-child {
+	margin-top: 0;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md > :last-child {
+	margin-bottom: 0;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md :is(p, ul, ol) {
+	margin-block: 4px;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md :is(ul, ol) {
+	padding-inline-start: 22px;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md li {
+	margin-inline-start: 0;
+}
+
+/* The theme hangs a task's box outside its line, where the node's edge would clip it. */
+.is-tree-full .sc-tree-text .sc-table-md .task-list-item-checkbox {
+	position: relative;
+	top: auto;
+	vertical-align: middle;
+	margin: 0 5px 0 -21px;
+	margin-inline: -21px 5px;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md .task-list-item {
+	padding-inline-start: 0;
+	text-indent: 0;
+}
+
+.is-tree-full .sc-tree-text .sc-table-md :is(img, video, canvas) {
+	max-width: 100%;
+	height: auto;
+}
+
+.sc-tree-full-btn.is-active {
+	color: var(--text-accent);
+	background: var(--background-modifier-hover);
 }
 
 /* Connectors: a stub out of the parent to a trunk, and a stub from the trunk into
@@ -6606,11 +6764,6 @@ body.is-phone .section-cards-label {
 	display: none;
 }
 
-/* ---------- settings tab ----------
-   The nine Card colors rows read as one block: Obsidian's default setting-item
-   padding makes them a tall wall of whitespace, so tighten it. The settings tab
-   wraps items in .setting-group, whose own `.setting-group .setting-item` rule
-   out-ranks a bare class — hence the compound selector. */
 /* ---------- keyboard shortcuts modal (the toolbar's ? button) ---------- */
 .sfsc-shortcuts {
 	display: grid;
@@ -6662,13 +6815,6 @@ body.is-phone .section-cards-label {
 .sfsc-settings .setting-item {
 	padding-top: 0.4em;
 	padding-bottom: 0.4em;
-}
-
-.setting-group .setting-item.sfsc-color-row,
-.setting-item.sfsc-color-row {
-	padding-top: 3px;
-	padding-bottom: 3px;
-	border-top: none;
 }
 
 /* Custom gradient dialog: the live preview swatch, painted via a CSS variable the

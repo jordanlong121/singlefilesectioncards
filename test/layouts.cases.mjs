@@ -11,7 +11,7 @@ import {
   CALENDAR_RANGE_KEYS, calendarRangeDays, calendarRangeStep,
   feedDayEvents, feedEventsByDays, parseFeed, feedEventLine, feedEventTag, feedTitleText, feedTitleMarkdown, sniffImageExtension, mergeFeedLines, FEED_TAG_RE, feedFirstDay, daysBetween,
   insertSection, deleteSection, retitleSectionInFile, quickAddToSection, pasteAtSectionEnd, pasteAboveSubheadings,
-  syncFeedIntoSection, syncFeedIntoSections, insertSections, nestSectionsInFile, folderOfPath,
+  syncFeedIntoSection, syncFeedIntoSections, insertSections, nestSectionsInFile, moveUnfiledIntoSection, textBoundaries, folderOfPath,
   demoteSection, nestBoundaries, nestInsertLine, spliceSection, bodyForRender,
   toggleTaskInFile, moveBlockInFile, deleteBlockInFile, replaceBlockInFile, insertAfterBlockInFile,
   moveRangeInFile, replaceRangeInFile, deleteRangeInFile, moveSectionInFile, mergeSectionsInFile,
@@ -287,12 +287,12 @@ t("the week range splits into five weekdays and a weekend, each run in the week'
 });
 
 t("every calendar range has a label, a hint, and an icon with a fallback", () => {
-  assert.deepEqual(CALENDAR_RANGE_OPTIONS.map(([value]) => value), ["month", "2weeks", "week", "day"]);
+  assert.deepEqual(CALENDAR_RANGE_OPTIONS.map(([value]) => value), ["month", "2weeks", "week", "5days", "day"]);
   assert.ok(CALENDAR_RANGE_OPTIONS.every(([value, label, hint]) => value && label && hint));
   assert.ok(CALENDAR_RANGE_OPTIONS.every(([value]) => CALENDAR_RANGE_ICONS[value]?.length === 2));
   // One key each, all different, and named in the picker's tooltip.
   const keys = CALENDAR_RANGE_OPTIONS.map(([value]) => CALENDAR_RANGE_KEYS[value]);
-  assert.deepEqual(keys, ["M", "2", "W", "D"]);
+  assert.deepEqual(keys, ["M", "2", "W", "5", "D"]);
   assert.ok(CALENDAR_RANGE_OPTIONS.every(([value, , hint]) => hint.endsWith(`(${CALENDAR_RANGE_KEYS[value]})`)));
 });
 
@@ -312,6 +312,9 @@ t("calendar ranges: the days each shows, and a step is a week — a day for Day"
   assert.deepEqual(calendarRangeDays("2026-08-19", "month", 1), [], "Month has no single range");
   assert.equal(calendarRangeStep("2weeks"), 7, "2 weeks steps one week, keeping a week in view");
   assert.equal(calendarRangeStep("week"), 7);
+  // Work week (5days) is the same week as Week, laid out differently — and steps like it.
+  assert.deepEqual(calendarRangeDays("2026-08-19", "5days", 1), weekDays("2026-08-19", 1));
+  assert.equal(calendarRangeStep("5days"), 7);
   assert.equal(calendarRangeStep("day"), 1);
   // A step forward from 2 weeks: the old second week becomes the first.
   const next = calendarRangeDays("2026-08-26", "2weeks", 1);
@@ -582,6 +585,32 @@ ta("write: nest cards into another — demoted, at the snapped boundary, the res
   const y = fakeApp("###### A\na\n\n###### B\nb\n");
   const [ya, yb] = cards(y.text, 6);
   assert.deepEqual(await nestSectionsInFile(y.app, y.file, 6, [ya], yb, 99, ""), { ok: false, reason: "too-deep", title: "A" });
+});
+
+t("unfiled into a card: text goes between blocks, never through a list or a fence", () => {
+  assert.deepEqual(textBoundaries(["para", "", "- a", "- b", "  - c", "", "- d", "", "#### Sub", "x", "```", "", "y", "```"]), [0, 2, 8, 9, 10, 14]);
+  assert.deepEqual(textBoundaries([]), [0]);
+});
+
+ta("write: the unfiled card's text moves into a card as it is, and nothing else changes", async () => {
+  const note = "---\nstatus: x\n---\nDear all,\n\n- one\n- two\n\n\n\n# Log\n\n### A\nfirst\n\nsecond\n\n#### Sub\ns\n\n### B\nb\n";
+  const at = async (line, text = note, marker = "%% flip %%") => {
+    const v = fakeApp(text);
+    const [un, a] = cards(text, 3, "_Unfiled_");
+    return [await moveUnfiledIntoSection(v.app, v.file, 3, un, a, line, marker), v.text];
+  };
+  const head = "---\nstatus: x\n---\n\n# Log\n\n### A\n";
+  const [ok, mid] = await at(1);
+  assert.deepEqual(ok, { ok: true, level: 3 });
+  assert.equal(mid, head + "first\n\nDear all,\n\n- one\n- two\n\nsecond\n\n#### Sub\ns\n\n### B\nb\n");
+  assert.equal(cards(mid, 3, "_Unfiled_").some((c) => c.unfiled), false, "the unfiled card is gone");
+  assert.equal((await at(99))[1], head + "first\n\nsecond\n\n#### Sub\ns\n\nDear all,\n\n- one\n- two\n\n### B\nb\n");
+  // CRLF notes stay CRLF; no frontmatter leaves the first heading at the top.
+  assert.equal((await at(99, "hi\r\n\r\n\r\n### A\r\na\r\n"))[1], "### A\r\na\r\n\r\nhi\r\n");
+  // A target with a back takes it on the front; a back on the text itself is refused.
+  assert.equal((await at(99, "hi\n\n### A\nq\n%% flip %%\nans\n"))[1], "### A\nq\n\nhi\n\n%% flip %%\nans\n");
+  const flipped = "q\n%% flip %%\nans\n\n### A\na\n";
+  assert.deepEqual(await at(0, flipped), [{ ok: false, reason: "has-back", title: "_Unfiled_" }, flipped]);
 });
 
 // ---------- Writes: calendar feed ----------

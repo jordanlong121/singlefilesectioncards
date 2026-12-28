@@ -364,11 +364,11 @@ export function weekDays(iso: string, firstDow: number): string[] {
 }
 
 /** The ISO days a Calendar range shows around its anchor: the anchor's week and the
- * one after it (2 weeks), the anchor's week, or the anchor alone. Month has no single
+ * one after it (2 weeks), the anchor's week (Week and Work week), or the anchor alone. Month has no single
  * range — its grid holds every month — so it has no days here. */
 export function calendarRangeDays(anchor: string, range: CalendarRange, firstDow: number): string[] {
 	if (range === "day") return [anchor];
-	if (range === "week") return weekDays(anchor, firstDow);
+	if (range === "week" || range === "5days") return weekDays(anchor, firstDow);
 	if (range === "2weeks") return [...weekDays(anchor, firstDow), ...weekDays(shiftIso(anchor, 7), firstDow)];
 	return [];
 }

@@ -2,6 +2,7 @@
 // heading level down, at a section boundary near where it was dropped.
 
 import { HEADING_RE } from "./sections";
+import { sectionBlocks } from "./blocks";
 
 /** Walk lines, calling `each` for every line outside fenced code with its heading
  * level (0 for a non-heading line). */
@@ -51,6 +52,23 @@ export function nestBoundaries(body: string[], level: number, frontEnd: number =
 		if (headingLevel && headingLevel <= level) out.push(i);
 	});
 	out.push(frontEnd);
+	return out;
+}
+
+/**
+ * Where text with no heading of its own (the unfiled card's) can go in a card's front:
+ * before any block, or at the end — it takes nothing with it, so it needn't wait for a
+ * sub-heading. Never between two items of a list, which it would split.
+ */
+export function textBoundaries(front: string[]): number[] {
+	const out: number[] = [];
+	let inList = false;
+	for (const block of sectionBlocks(front)) {
+		const item = block.kind === "item";
+		if (!(item && inList)) out.push(block.start);
+		inList = item;
+	}
+	out.push(front.length);
 	return out;
 }
 

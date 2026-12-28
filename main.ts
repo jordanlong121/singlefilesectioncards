@@ -454,6 +454,8 @@ export default class SectionCardsPlugin extends Plugin {
 		// The New tab screen's buttons gain the cards ones, in every empty tab.
 		this.app.workspace.onLayoutReady(() => this.syncNewTabActions());
 		this.app.workspace.onLayoutReady(() => this.dailyCommand.start());
+		this.app.workspace.onLayoutReady(() => this.syncTabColors());
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncTabColors()));
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncNewTabActions()));
 		// The toolbars' dashboard sidebar buttons follow the sidebar however it opens or closes.
 		this.registerEvent(
@@ -549,6 +551,7 @@ export default class SectionCardsPlugin extends Plugin {
 			if (viewChanged) await view.reloadStoredView();
 			else await view.refresh();
 		}
+		if (viewChanged) this.syncTabColors();
 	}
 
 	/** The note-header buttons this plugin added, per markdown view, so they can be removed. */
@@ -681,6 +684,8 @@ export default class SectionCardsPlugin extends Plugin {
 
 	onunload(): void {
 		this.dailyCommand.stop();
+		for (const header of this.coloredTabs) header.removeAttribute("data-sfsc-color");
+		this.coloredTabs.clear();
 		setNoteRecorder(null);
 		if (this.emptyViewPatch) {
 			this.emptyViewPatch.proto.updateActions = this.emptyViewPatch.original;
@@ -1252,6 +1257,20 @@ export default class SectionCardsPlugin extends Plugin {
 		await this.saveSettings();
 	}
 
+	getTreeFull(path: string): boolean {
+		return this.settings.perFile?.[path]?.treeFull ?? false;
+	}
+
+	async setTreeFull(path: string, on: boolean, base: ViewSettings): Promise<void> {
+		if (!path) return;
+		this.settings.perFile = this.settings.perFile ?? {};
+		const current = this.settings.perFile[path] ?? { ...base };
+		if (on) current.treeFull = true;
+		else delete current.treeFull;
+		this.settings.perFile[path] = current;
+		await this.saveSettings();
+	}
+
 	async setHierWidth(path: string, width: number | undefined, base: ViewSettings): Promise<void> {
 		if (!path) return;
 		this.settings.perFile = this.settings.perFile ?? {};
@@ -1346,6 +1365,47 @@ export default class SectionCardsPlugin extends Plugin {
 
 	getCardColors(path: string): Record<string, string> {
 		return this.settings.perFile?.[path]?.colors ?? {};
+	}
+
+	getTabColor(path: string): string | null {
+		const color = this.settings.perFile?.[path]?.tabColor;
+		return color && CARD_COLORS.some(([name]) => name === color) ? color : null;
+	}
+
+	/** Set or clear (null) the color of a note's cards tab. */
+	async setTabColor(path: string, color: string | null, base: ViewSettings): Promise<void> {
+		if (!path) return;
+		this.settings.perFile = this.settings.perFile ?? {};
+		const current = this.settings.perFile[path] ?? { ...base };
+		if (color) current.tabColor = color;
+		else delete current.tabColor;
+		this.settings.perFile[path] = current;
+		await this.saveSettings();
+		this.syncTabColors();
+	}
+
+	/** Tab headers now wearing a color, so one whose tab moves on to other content is cleared. */
+	private coloredTabs = new Set<HTMLElement>();
+
+	/**
+	 * Put each cards tab's color on its header. Done from the leaf, not the view: after a
+	 * restart a background tab holds a deferred placeholder until it's first clicked, and
+	 * its color should show before that. tabHeaderEl is undocumented; without it, no color.
+	 */
+	syncTabColors(): void {
+		const stale = this.coloredTabs;
+		this.coloredTabs = new Set();
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_SECTION_CARDS)) {
+			const header = (leaf as WorkspaceLeaf & { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+			if (!header) continue;
+			const path = leaf.view instanceof SectionCardsView ? leaf.view.filePath : leaf.getViewState().state?.filePath;
+			const color = typeof path === "string" ? this.getTabColor(path) : null;
+			if (!color) continue;
+			header.setAttribute("data-sfsc-color", color);
+			this.coloredTabs.add(header);
+			stale.delete(header);
+		}
+		for (const header of stale) header.removeAttribute("data-sfsc-color");
 	}
 
 	/** Set or clear (null) a card's color. Like pins, colors are keyed to the heading line. */
@@ -2086,6 +2146,12 @@ export default class SectionCardsPlugin extends Plugin {
 		if (!this.settings.autoOpenCardsDefaulted) {
 			this.settings.autoOpenCards = true;
 			this.settings.autoOpenCardsDefaulted = true;
+		}
+		// Likewise the unfiled card: off, text above the first heading was left out of the
+		// cards with nothing saying so.
+		if (!this.settings.unfiledDefaulted) {
+			this.settings.unfiledEnabled = true;
+			this.settings.unfiledDefaulted = true;
 		}
 	}
 

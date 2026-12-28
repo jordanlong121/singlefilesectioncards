@@ -149,6 +149,7 @@ import {
 	syncFeedIntoSections,
 	insertSections,
 	nestSectionsInFile,
+	moveUnfiledIntoSection,
 	replaceLinesInFile,
 	retitleHeadingInFile,
 } from "./writes";
@@ -159,11 +160,14 @@ import {
 	tableWrapText,
 	tableOneLineMarkdown,
 	filterTableOutline,
+	fitTree,
+	type FitNode,
 	type TableNode,
 	type TableOutline,
 } from "./table";
-import { nestBoundaries, nestInsertLine } from "./nesting";
+import { nestBoundaries, nestInsertLine, textBoundaries } from "./nesting";
 import { headingLinkEdits, applyLinkEditsElsewhere } from "./headinglinks";
+import { addIllustrateItem } from "./illustrator";
 import { feedDayEvents, feedEventLine, feedEventsByDays, feedFirstDay, daysBetween, mergeFeedLines } from "./icalfeed";
 import {
 	PlannerSlot,
@@ -384,6 +388,14 @@ export interface CardsViewState {
 	sticky?: string;
 	/** Stickies: keep the sticky's window above other windows (re-applied on restore). */
 	stickyOnTop?: boolean;
+}
+
+/** A Table or Tree, built off the page: shown once `ready`, then `shown` is called. */
+interface OutlineBuild {
+	wrap: HTMLElement;
+	ready: Promise<void>;
+	todayRow: HTMLElement | null;
+	shown?: () => void;
 }
 
 export class SectionCardsView extends ItemView {
@@ -1433,6 +1445,11 @@ export class SectionCardsView extends ItemView {
 					this.setCalendarRange("2weeks");
 					return false;
 				}
+				// 5 there picks its Work week range.
+				if (level === 5 && this.calendarRangeKeysOn()) {
+					this.setCalendarRange("5days");
+					return false;
+				}
 				// The Calendar follows the note's date-heading level; a manual level
 				// would only be forced back (and churn the stored view) on refresh.
 				if (this.isDateLayout()) return true;
@@ -1918,7 +1935,7 @@ export class SectionCardsView extends ItemView {
 	private isFixedPane(): boolean {
 		const c = this.contentEl;
 		if (c.hasClass("has-maximized-card")) return false; // its overlay tracks the scroll
-		return ["is-layout-rolodex", "is-layout-binder", "is-layout-planner", "is-layout-table", "is-layout-tree", "is-cal-week", "is-cal-2weeks", "is-cal-day"].some((cls) => c.hasClass(cls));
+		return ["is-layout-rolodex", "is-layout-binder", "is-layout-planner", "is-layout-table", "is-layout-tree", "is-cal-week", "is-cal-5days", "is-cal-2weeks", "is-cal-day"].some((cls) => c.hasClass(cls));
 	}
 
 	/** A fixed pane scrolled by anything is put back at the top, toolbar showing. The
@@ -1958,7 +1975,7 @@ export class SectionCardsView extends ItemView {
 		}
 		// The Calendar's range: month is the scrolling wall of months, week and day show
 		// one range at a time (the CSS resizes the cells and stands the sort control down).
-		for (const range of ["month", "2weeks", "week", "day"] as const) {
+		for (const range of ["month", "2weeks", "week", "5days", "day"] as const) {
 			this.contentEl.toggleClass(
 				`is-cal-${range}`,
 				this.layout === "calendar" && !this.deckMode && this.calendarRange === range,
@@ -1997,6 +2014,8 @@ export class SectionCardsView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.treeFitObserver?.disconnect();
+		this.treeFitObserver = null;
 		if (this.fitToolbarFrame !== null) {
 			this.contentEl.win.cancelAnimationFrame(this.fitToolbarFrame);
 			this.fitToolbarFrame = null;
@@ -4218,6 +4237,18 @@ export class SectionCardsView extends ItemView {
 				place(days[0], false, false);
 				return;
 			}
+			// Work week is the week as a planner page, in two columns of three slots: Monday to
+			// Wednesday down the left, Thursday and Friday down the right, and the weekend
+			// sharing the last slot as two half-width days. Each day goes in under its own
+			// name, weekdays first, and the grid flows them down one column and then the
+			// next (CSS: .is-cal-5days), so the order here is the whole placement.
+			if (this.calendarRange === "5days") {
+				for (const iso of [...days.filter((d) => !isWeekendIso(d)), ...days.filter(isWeekendIso)]) {
+					this.buildCalendarDayNames(grid, [iso], byIso, blank, todayIso);
+					place(iso, isWeekendIso(iso), false);
+				}
+				return;
+			}
 			run(days.filter((iso) => !isWeekendIso(iso)));
 			run(days.filter(isWeekendIso));
 			// 2 weeks: a rule down the spacer track, from the weekday names to the foot of
@@ -4529,7 +4560,7 @@ export class SectionCardsView extends ItemView {
 	 * Sunday first and six days apart from its Saturday: say so under the nav, and offer
 	 * the setting that puts them back together. */
 	private buildCalendarWeekendWarning(nav: HTMLElement, days: string[]): void {
-		if (this.calendarRange !== "week" && this.calendarRange !== "2weeks") return;
+		if (this.calendarRange !== "week" && this.calendarRange !== "5days" && this.calendarRange !== "2weeks") return;
 		const split: string[][] = [];
 		for (let i = 0; i < days.length; i += 7) {
 			const weekend = days.slice(i, i + 7).filter(isWeekendIso);
@@ -5411,7 +5442,7 @@ export class SectionCardsView extends ItemView {
 					cls: "section-cards-calrange-btn",
 					ariaLabel: "Calendar range",
 					value: this.calendarRange,
-					columns: 4,
+					columns: 5,
 					options: CALENDAR_RANGE_OPTIONS.map(([value, label, hint]) => ({
 						value,
 						label,
@@ -7361,6 +7392,46 @@ export class SectionCardsView extends ItemView {
 		SectionCardsView.showMenuAt(menu, evt);
 	}
 
+	/**
+	 * The tab's right-click menu. onTabMenu is undocumented, but the public onPaneMenu
+	 * isn't asked when the tab clicked is in the background, and coloring those is half
+	 * the use. If Obsidian stops calling it, only the Tab color item goes.
+	 */
+	onTabMenu(menu: Menu): void {
+		(ItemView.prototype as unknown as { onTabMenu?: (menu: Menu) => void }).onTabMenu?.call(this, menu);
+		if (!this.currentPath()) return;
+		menu.addItem((item) => {
+			item.setSection("view").setTitle("Tab color").setIcon("palette");
+			if (SectionCardsView.submenuSupported()) {
+				this.addTabColorItems((item as MenuItem & { setSubmenu: () => Menu }).setSubmenu());
+				return;
+			}
+			item.onClick((evt) => {
+				const colors = new Menu();
+				this.addTabColorItems(colors);
+				SectionCardsView.showMenuAt(colors, evt as MouseEvent);
+			});
+		});
+	}
+
+	/** One swatch per palette color, plus "No color", for this note's tab. */
+	private addTabColorItems(menu: Menu): void {
+		const path = this.currentPath();
+		const current = this.plugin.getTabColor(path);
+		const palette = this.plugin.palette();
+		const set = (color: string | null) => void this.plugin.setTabColor(path, color, this.viewSettings());
+		CARD_COLORS.forEach(([name], i) => {
+			menu.addItem((item) => {
+				const title = createFragment();
+				title.createSpan({ cls: `sfsc-swatch sfsc-swatch-${name}` });
+				title.appendText(palette[i].label);
+				item.setTitle(title).setChecked(current === name).onClick(() => set(name));
+			});
+		});
+		menu.addSeparator();
+		menu.addItem((item) => item.setTitle("No color").setChecked(!current).onClick(() => set(null)));
+	}
+
 	/** The color button's menu: one swatch per palette color, plus "No color". */
 	private openColorMenu(evt: MouseEvent, file: TFile, headingRaw: string): void {
 		const base: ViewSettings = this.viewSettings();
@@ -8258,6 +8329,7 @@ export class SectionCardsView extends ItemView {
 	private syncLeafTitle(): void {
 		(this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
 		this.containerEl.querySelector<HTMLElement>(".view-header-title")?.setText(this.getDisplayText());
+		this.plugin.syncTabColors(); // the tab's color is the note's too
 	}
 
 	/**
@@ -8388,6 +8460,9 @@ export class SectionCardsView extends ItemView {
 				);
 			}
 			this.addFeedItem(menu, holder.section);
+			// Not while the card's editor is open: the image would go into the note under it,
+			// and the editor's own right-click menu has the item then.
+			if (!card.hasClass("is-editing")) addIllustrateItem(menu, this.app, file, this.headingLevel, holder.section);
 			menu.addItem((item) => item.setTitle("Delete card").setIcon("trash-2").onClick(confirmDeleteCard));
 			this.addStickyItems(menu, file, holder.section);
 			// The Rolodex card already fills the pane, so "big" has nothing to do there.
@@ -8820,6 +8895,7 @@ export class SectionCardsView extends ItemView {
 					menu.addSeparator();
 					fillCardMenu(menu, evt);
 				} else {
+					addIllustrateItem(menu, this.app, file, this.headingLevel, holder.section);
 					this.addCommonMenuItems(menu);
 				}
 				menu.showAtMouseEvent(evt);
@@ -8887,8 +8963,9 @@ export class SectionCardsView extends ItemView {
 				evt.preventDefault();
 				return;
 			}
-			// The unfiled card is the text above the first heading — it can't be reordered.
-			if (holder.section.unfiled) {
+			// The unfiled card is the text above the first heading — it can't be reordered,
+			// only moved into another card's body, where the layout has bodies to drop on.
+			if (holder.section.unfiled && (!SectionCardsView.isUnfiledText(holder.section) || this.layoutOwnsPlacement())) {
 				evt.preventDefault();
 				return;
 			}
@@ -8908,14 +8985,12 @@ export class SectionCardsView extends ItemView {
 			// the order. Reordering does — a drop on a title bar asks for Document order.
 			this.dragging = holder;
 			card.addClass("is-dragging");
-			// Dragging one of several selected cards moves them all, in document order.
-			if (this.selected.has(holder.section.headingRaw) && this.selected.size > 1) {
-				this.draggingMany = this.cardEntries
-					.filter((e) => this.selected.has(e.holder.section.headingRaw))
-					.map((e) => e.holder.section);
-				for (const e of this.cardEntries) {
-					if (this.selected.has(e.holder.section.headingRaw)) e.el.addClass("is-dragging");
-				}
+			// Dragging one of several selected cards moves them all, in document order. The
+			// unfiled card moves by its own rules, so it's dragged alone and left out here.
+			if (!holder.section.unfiled && this.selected.has(holder.section.headingRaw) && this.selected.size > 1) {
+				const many = this.cardEntries.filter((e) => this.selected.has(e.holder.section.headingRaw) && !e.holder.section.unfiled);
+				this.draggingMany = many.map((e) => e.holder.section);
+				for (const e of many) e.el.addClass("is-dragging");
 			}
 			if (evt.dataTransfer) {
 				evt.dataTransfer.effectAllowed = "move";
@@ -8957,6 +9032,11 @@ export class SectionCardsView extends ItemView {
 			// where its text stops being a section — drop before the first real card instead.
 			if (!this.dragging || this.dragging === holder || holder.section.unfiled) return;
 			if (this.draggingMany?.some((m) => m.headingRaw === holder.section.headingRaw)) return;
+			// The unfiled text goes into a body or nowhere: a title bar means reordering.
+			if (this.dragging.section.unfiled && this.nestDropLine(evt, card, bodyEl, holder.section) === null) {
+				this.clearBlockDropMarks();
+				return;
+			}
 			evt.preventDefault();
 			if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
 			// Calendar: the whole day is the target (a merge), not a before/after slot.
@@ -9016,6 +9096,10 @@ export class SectionCardsView extends ItemView {
 			// Into the body: the dragged card (or the selection) becomes a section here.
 			const nestLine = this.nestDropLine(evt, card, bodyEl, holder.section);
 			this.clearBlockDropMarks();
+			if (moved.unfiled) {
+				if (nestLine !== null) void this.completeUnfiledMove(file, moved, holder.section, nestLine);
+				return;
+			}
 			if (nestLine !== null) {
 				void this.completeNest(file, many && many.length > 1 ? many : [moved], holder.section, nestLine);
 				return;
@@ -10500,6 +10584,8 @@ export class SectionCardsView extends ItemView {
 	private renderOutlineLayout(file: TFile, lines: string[]): void {
 		const gen = this.renderGeneration;
 		const grid = this.gridEl;
+		this.treeFitObserver?.disconnect();
+		this.treeFitObserver = null;
 		// The refresh after an edit (a ticked box, a saved cell) rebuilds the whole
 		// layout. The one showing stays put — scroll and all — until the new one is
 		// built, and for the Table rendered, then takes its place in one swap: no blank
@@ -10538,7 +10624,8 @@ export class SectionCardsView extends ItemView {
 		}
 		grid.querySelector(":scope > .section-cards-empty")?.remove();
 		this.contentEl.toggleClass("is-table-wrap", this.layout === "table" && this.plugin.getTableWrap(file.path));
-		const built = this.layout === "table" ? this.renderTable(file, lines, outline) : this.renderTree(file, lines, outline);
+		this.contentEl.toggleClass("is-tree-full", this.layout === "tree" && this.plugin.getTreeFull(file.path));
+		const built: OutlineBuild = this.layout === "table" ? this.renderTable(file, lines, outline) : this.renderTree(file, lines, outline);
 		// Today's rows come into view on the note's first render and on a layout switch,
 		// as today's card does on the walls (the flags refresh would otherwise consume).
 		const layoutJump = this.todayJumpForLayout;
@@ -10549,6 +10636,7 @@ export class SectionCardsView extends ItemView {
 			if (gen !== this.renderGeneration) return;
 			if (showing?.isConnected) showing.replaceWith(built.wrap);
 			else grid.appendChild(built.wrap);
+			built.shown?.();
 			grid.scrollLeft = scroll.left;
 			grid.scrollTop = scroll.top;
 			if (jumpToToday && built.todayRow) built.todayRow.scrollIntoView({ block: "center" });
@@ -10736,7 +10824,7 @@ export class SectionCardsView extends ItemView {
 		file: TFile,
 		lines: string[],
 		outline: TableOutline,
-	): { wrap: HTMLElement; ready: Promise<void>; todayRow: HTMLElement | null } {
+	): OutlineBuild {
 		const wrap = createDiv({ cls: "sc-tree-wrap" });
 		// Expand all / Collapse all, above the tree; each branch's chevron re-syncs.
 		const bar = wrap.createDiv({ cls: "sc-tree-bar" });
@@ -10750,9 +10838,14 @@ export class SectionCardsView extends ItemView {
 			btn.addEventListener("click", () => {
 				act();
 				for (const sync of syncs) sync();
+				fit();
 			});
 		};
 		const root = wrap.createDiv({ cls: "sc-tree" });
+		const full = this.plugin.getTreeFull(file.path);
+		const fit = () => {
+			if (full && wrap.isConnected) this.fitTreeToPane(root, this.treeZoom.get(file.path) ?? 1);
+		};
 		// Zoom: − / the percentage (a click resets it) / +, and Ctrl/⌘+wheel over the tree.
 		const zoomWrap = bar.createDiv({ cls: "sc-tree-zoom" });
 		const zoomOut = zoomWrap.createEl("button", { cls: "sc-tree-bar-btn", text: "−" });
@@ -10771,6 +10864,7 @@ export class SectionCardsView extends ItemView {
 		const setZoom = (zoom: number) => {
 			this.treeZoom.set(file.path, Math.round(Math.min(2, Math.max(0.4, zoom)) * 10) / 10);
 			applyZoom();
+			fit();
 		};
 		zoomOut.addEventListener("click", () => setZoom((this.treeZoom.get(file.path) ?? 1) - 0.1));
 		zoomIn.addEventListener("click", () => setZoom((this.treeZoom.get(file.path) ?? 1) + 0.1));
@@ -10797,6 +10891,13 @@ export class SectionCardsView extends ItemView {
 		// A node's color is its heading's card color: the same store the cards use, so a
 		// colored node is a colored card at that level, and the other way round.
 		const colors = this.plugin.getCardColors(file.path);
+		// Full text: the nodes' text, rendered as the Table's wrapped cells are.
+		const pendingRenders: { el: HTMLElement; text: string; markdown: string; range: [number, number] }[] = [];
+		const wireText = (box: HTMLElement, el: HTMLElement, node: TableNode | null, range: [number, number]) => {
+			const text = textOf(range[0], range[1]);
+			this.wireOutlineText(box, el, file, node, range, text, full);
+			if (full && text.trim()) pendingRenders.push({ el, text, markdown: text, range });
+		};
 		const build = (parent: HTMLElement, node: TableNode) => {
 			const item = parent.createDiv({ cls: "sc-tree-item" });
 			const box = item.createDiv({ cls: `sc-tree-node is-h${node.level}` });
@@ -10806,7 +10907,7 @@ export class SectionCardsView extends ItemView {
 			const head = box.createDiv({ cls: "sc-tree-head" });
 			head.createDiv({ cls: "sc-tree-title", text: node.title || "(untitled)" });
 			const text = box.createDiv({ cls: "sc-tree-text" });
-			this.wireOutlineText(box, text, file, node, [node.textStart, node.textEnd], textOf(node.textStart, node.textEnd));
+			wireText(box, text, node, [node.textStart, node.textEnd]);
 			if (!node.children.length) return;
 			const key = lines[node.headingLine];
 			parentKeys.push(key);
@@ -10834,6 +10935,7 @@ export class SectionCardsView extends ItemView {
 				if (closed.has(key)) closed.delete(key);
 				else closed.add(key);
 				sync();
+				fit();
 			};
 			toggle.addEventListener("click", (evt) => {
 				evt.stopPropagation(); // the node's own click opens its editor
@@ -10854,7 +10956,7 @@ export class SectionCardsView extends ItemView {
 			const box = item.createDiv({ cls: "sc-tree-node is-preamble" });
 			box.createDiv({ cls: "sc-tree-title", text: "Before the first heading" });
 			const text = box.createDiv({ cls: "sc-tree-text" });
-			this.wireOutlineText(box, text, file, null, [textStart, textEnd], textOf(textStart, textEnd));
+			wireText(box, text, null, [textStart, textEnd]);
 		}
 		for (const node of outline.roots) build(root, node);
 		barButton("Expand all", "unfold-vertical", "chevrons-down-up", () => closed.clear());
@@ -10865,7 +10967,70 @@ export class SectionCardsView extends ItemView {
 		bar.querySelectorAll<HTMLElement>(":scope > .sc-tree-bar-btn").forEach((btn) => {
 			btn.toggleClass("is-hidden", parentKeys.length === 0);
 		});
-		return { wrap, ready: Promise.resolve(), todayRow: null };
+		const fullBtn = bar.createEl("button", { cls: "sc-tree-bar-btn sc-tree-full-btn" });
+		SectionCardsView.setIconOr(fullBtn.createSpan({ cls: "sc-tree-bar-icon" }), "text", "align-left");
+		fullBtn.createSpan({ text: "Full text" });
+		fullBtn.toggleClass("is-active", full);
+		fullBtn.setAttr("aria-pressed", String(full));
+		fullBtn.setAttr("aria-label", full ? "Show one line of each card's text" : "Show as much of each card's text as fits the window");
+		fullBtn.addEventListener("click", () => {
+			void this.plugin.setTreeFull(file.path, !full, this.viewSettings()).then(() => this.refresh());
+		});
+		const shown = () => {
+			if (!full) return;
+			fit();
+			// Again when the pane changes size, or a text does (an image arriving). The
+			// texts' own height doesn't depend on what their card is held to, so a fit
+			// never sets off another.
+			const observer = new ResizeObserver(() => {
+				if (wrap.isConnected) fit();
+				else observer.disconnect(); // another layout took the pane
+			});
+			observer.observe(this.gridEl);
+			for (const { el } of pendingRenders) if (el.firstElementChild) observer.observe(el.firstElementChild);
+			this.treeFitObserver = observer;
+		};
+		return { wrap, ready: this.renderTableCells(file, pendingRenders), todayRow: null, shown };
+	}
+	private treeFitObserver: ResizeObserver | null = null;
+
+	/** Tree, full text: hold each node to its share of the pane's height (fitTree), so the
+	 * whole tree shows with no scrolling down; a text cut short fades out at its end. */
+	private fitTreeToPane(root: HTMLElement, zoom: number): void {
+		const grid = this.gridEl;
+		const boxes = Array.from(root.querySelectorAll<HTMLElement>(".sc-tree-node"));
+		for (const box of boxes) box.setCssStyles({ maxHeight: "" });
+		const measured: { box: HTMLElement; text: HTMLElement | null; node: FitNode }[] = [];
+		const read = (item: HTMLElement): FitNode => {
+			const box = item.querySelector<HTMLElement>(":scope > .sc-tree-node");
+			const text = box?.querySelector<HTMLElement>(":scope > .sc-tree-text") ?? null;
+			const natural = box?.getBoundingClientRect().height ?? 0;
+			const textHeight = text?.getBoundingClientRect().height ?? 0;
+			const line = text ? (parseFloat(getComputedStyle(text).lineHeight) || 18) * zoom : 0;
+			const style = getComputedStyle(item);
+			const kids = item.hasClass("is-collapsed")
+				? []
+				: Array.from(item.querySelectorAll<HTMLElement>(":scope > .sc-tree-children > .sc-tree-item")).map(read);
+			const node: FitNode = {
+				natural,
+				min: natural - Math.max(0, textHeight - line),
+				pad: (parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)) * zoom,
+				kids,
+			};
+			if (box) measured.push({ box, text, node });
+			return node;
+		};
+		const roots = Array.from(root.querySelectorAll<HTMLElement>(":scope > .sc-tree-item")).map(read);
+		const gridStyle = getComputedStyle(grid);
+		const above = root.getBoundingClientRect().top - (root.parentElement ?? root).getBoundingClientRect().top;
+		const room = grid.clientHeight - parseFloat(gridStyle.paddingTop) - parseFloat(gridStyle.paddingBottom) - above - 1;
+		fitTree(roots, room);
+		for (const { box, text, node } of measured) {
+			const cap = node.cap ?? node.natural;
+			const cut = cap < node.natural - 0.5;
+			box.setCssStyles({ maxHeight: cut ? `${cap / zoom}px` : "" });
+			text?.toggleClass("is-cut", cut);
+		}
 	}
 
 	/** A heading cell: a click (or Enter) renames the heading, at whatever rank it is.
@@ -11913,6 +12078,7 @@ export class SectionCardsView extends ItemView {
 				}),
 		);
 
+		addIllustrateItem(menu, this.app, file, this.headingLevel, section);
 		this.addCommonMenuItems(menu);
 		menu.showAtMouseEvent(evt);
 	}
@@ -12017,6 +12183,7 @@ export class SectionCardsView extends ItemView {
 	 * against — skipping the preamble and the dragged cards; null when it doesn't apply. */
 	private wallDropTarget(evt: DragEvent): CardEntry | null {
 		if (!this.dragging || this.draggingBlock || this.deckMode || this.layoutOwnsPlacement()) return null;
+		if (this.dragging.section.unfiled) return null; // it goes into a card's body, nowhere else
 		const over = evt.target as HTMLElement | null;
 		if (!over || over.closest(".section-card")) return null;
 		const moving = new Set((this.draggingMany ?? [this.dragging.section]).map((s) => s.headingRaw));
@@ -12042,6 +12209,7 @@ export class SectionCardsView extends ItemView {
 	 * has no card to drop beside, so its bar is the only way in. */
 	private barDropTarget(evt: DragEvent, near: CardEntry | null): SectionBar | null {
 		if (!this.dragging || this.draggingBlock || this.deckMode || this.layoutOwnsPlacement()) return null;
+		if (this.dragging.section.unfiled) return null; // it goes into a card's body, nowhere else
 		const over = evt.target as HTMLElement | null;
 		if (!over || over.closest(".section-card")) return null;
 		const under = over.closest(".section-cards-section-bar");
@@ -12160,7 +12328,8 @@ export class SectionCardsView extends ItemView {
 	 * card that can't hold one (the preamble, the properties, an H6 card).
 	 */
 	private nestDropLine(evt: DragEvent, card: HTMLElement, bodyEl: HTMLElement, target: Section): number | null {
-		if (this.layoutOwnsPlacement() || this.deckMode || this.headingLevel >= 6) return null;
+		if (this.layoutOwnsPlacement() || this.deckMode) return null;
+		if (this.headingLevel >= 6 && !this.dragging?.section.unfiled) return null; // no H7; plain text needs none
 		if (target.unfiled || target.properties || target.whole) return null;
 		const over = evt.target as HTMLElement | null;
 		if (!over || !card.contains(over) || over.closest(".section-card-header")) return null;
@@ -12179,7 +12348,7 @@ export class SectionCardsView extends ItemView {
 	/** A card's front parsed for drops — its lines, movable blocks and nest boundaries —
 	 * kept on the card while its body text stays the same. dragover fires at pointer
 	 * rate; parsing a long card on each event made a hover over it stutter. */
-	private dragParse(card: HTMLElement, target: Section): { front: string[]; blocks: BodyBlock[]; boundaries: number[] } {
+	private dragParse(card: HTMLElement, target: Section): { front: string[]; blocks: BodyBlock[]; boundaries: number[]; textBoundaries: number[] } {
 		const cached = this.dragParseCache.get(card);
 		if (cached && cached.body === target.body && cached.level === this.headingLevel) return cached;
 		const front = this.cardFaces(target.body).front.split("\n");
@@ -12189,11 +12358,12 @@ export class SectionCardsView extends ItemView {
 			front,
 			blocks: movableBlocks(front),
 			boundaries: nestBoundaries(front, this.headingLevel + 1),
+			textBoundaries: textBoundaries(front),
 		};
 		this.dragParseCache.set(card, parsed);
 		return parsed;
 	}
-	private dragParseCache = new WeakMap<HTMLElement, { body: string; level: number; front: string[]; blocks: BodyBlock[]; boundaries: number[] }>();
+	private dragParseCache = new WeakMap<HTMLElement, { body: string; level: number; front: string[]; blocks: BodyBlock[]; boundaries: number[]; textBoundaries: number[] }>();
 
 	/** Mark where a nest would land: before the sub-heading it snaps to, or the card's end. */
 	private showNestMark(card: HTMLElement, bodyEl: HTMLElement, target: Section, dropLine: number): void {
@@ -12201,13 +12371,32 @@ export class SectionCardsView extends ItemView {
 		card.addClass("is-nest-target");
 		this.nestTargetEl = card;
 		const moving = this.draggingMany && this.draggingMany.length > 1 ? `${this.draggingMany.length} cards` : `“${this.dragging?.section.title || "(untitled)"}”`;
-		const label = `↳ ${moving} as H${this.headingLevel + 1}`;
-		const { front, boundaries } = this.dragParse(card, target);
-		const at = nestInsertLine(boundaries, dropLine);
+		const plain = !!this.dragging?.section.unfiled; // text with no heading to demote
+		const label = plain ? `↳ ${moving} text` : `↳ ${moving} as H${this.headingLevel + 1}`;
+		const parsed = this.dragParse(card, target);
+		const { front } = parsed;
+		const at = nestInsertLine(plain ? parsed.textBoundaries : parsed.boundaries, dropLine);
 		if (at >= front.length) {
 			card.addClass("sc-blockdrop-end");
 			this.blockDropEndEl = card;
 			this.showDropBar(bodyEl, SectionCardsView.bodyEndY(bodyEl), label);
+			return;
+		}
+		// Text can also go before a paragraph or a list: that block's own element.
+		const block = plain ? parsed.blocks.findIndex((b) => b.start === at) : -1;
+		const blockEl = block >= 0 ? this.eligibleBlockEls(bodyEl)[block] : undefined;
+		if (blockEl) {
+			blockEl.addClass("sc-blockdrop-before");
+			this.blockDropMarkEl = blockEl;
+			this.showDropBar(bodyEl, blockEl.getBoundingClientRect().top - 2, label);
+			return;
+		}
+		// Before a quote, table or code block, which have no element to look up: the end
+		// of the last block above it.
+		if (plain && !HEADING_RE.test(front[at])) {
+			const above = parsed.blocks.filter((b) => b.end <= at).length - 1;
+			const aboveEl = this.eligibleBlockEls(bodyEl)[above];
+			this.showDropBar(bodyEl, aboveEl ? aboveEl.getBoundingClientRect().bottom + 2 : bodyEl.getBoundingClientRect().top + 4, label);
 			return;
 		}
 		// The boundary is a heading line: its rendered element is that heading, counted
@@ -12289,6 +12478,41 @@ export class SectionCardsView extends ItemView {
 		else if (result.reason === "too-deep") new Notice(`${title} can't go a level deeper: it has an H6 heading, and there's no H7.`);
 		else if (result.reason === "missing") new Notice("Couldn't nest — the file changed on disk.");
 		await this.refresh();
+	}
+
+	/** The card of text above the first heading — not the properties or whole-note cards,
+	 * which are `unfiled` too. */
+	private static isUnfiledText(section: Section): boolean {
+		return !!section.unfiled && !section.properties && !section.whole;
+	}
+
+	/** Move the unfiled card's text into `target` (moveUnfiledIntoSection), and say so. */
+	private async completeUnfiledMove(file: TFile, unfiled: Section, target: Section, dropLine: number): Promise<void> {
+		const into = target.title || "(untitled)";
+		if (this.plugin.settings.confirmNest) {
+			const confirmed = await new Promise<boolean>((resolve) => {
+				new ConfirmActionModal(
+					this.app,
+					"Move into another card?",
+					`Move the text of “${unfiled.title}” into “${into}”? It goes in as plain text, with no heading. (Turn this prompt off in settings → Editing.)`,
+					"Move",
+					false,
+					() => resolve(true),
+					() => resolve(false),
+				).open();
+			});
+			if (!confirmed) return;
+		}
+		const result = await moveUnfiledIntoSection(this.app, file, this.headingLevel, unfiled, target, dropLine, this.flipMarker());
+		if (result.ok) this.noticeWithUndo(`Moved the text of “${unfiled.title}” into “${into}”.`, file);
+		else if (result.reason === "has-back") new Notice(`“${unfiled.title}” has a back side (Card Flip) — moved, its marker would split “${into}” in two. Move its back into its front first.`);
+		else new Notice("Couldn't move it — the file changed on disk.");
+		await this.refresh();
+		if (!result.ok) return;
+		const hit = this.cardsByHeading.get(target.headingRaw);
+		if (!hit) return;
+		hit.el.addClass("is-linked");
+		window.setTimeout(() => hit.el.removeClass("is-linked"), 1600);
 	}
 
 	private async completeDrag(file: TFile, moved: Section, target: Section, before: boolean): Promise<void> {

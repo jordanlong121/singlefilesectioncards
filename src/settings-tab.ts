@@ -2,13 +2,14 @@
 
 import {
 	App,
+	type ColorComponent,
 	Notice,
 	Platform,
 		PluginSettingTab,
 	apiVersion,
 	Setting,
-	type SettingDefinition,
 	type SettingDefinitionItem,
+	type TextComponent,
 	TFile,
 	} from "obsidian";
 import { GITHUB_REPO_URL, LAYOUT_OPTIONS, CARD_COLORS, PALETTE_PRESETS, DEFAULT_SETTINGS } from "./settings";
@@ -219,12 +220,10 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 						name: "Palette preset",
 						render: (setting: Setting) => this.renderPresetRow(setting),
 					},
-					...CARD_COLORS.map(
-						(_, i): SettingDefinition => ({
-							name: `Color ${i + 1}`,
-							render: (setting: Setting) => this.renderColorRow(setting, i),
-						}),
-					),
+					{
+						name: "Edit a color",
+						render: (setting: Setting) => this.renderColorRow(setting),
+					},
 				],
 			},
 			{
@@ -241,7 +240,7 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 					},
 					{
 						name: "Save edits when leaving a card",
-						desc: "An open card editor commits its changes whenever the wall re-renders out from under it — switching notes or layouts, opening the Deck, an outside change to the file — instead of discarding them. Escape on a card with unsaved typing asks whether to save or discard.",
+						desc: "Off, switching notes or layouts discards an open card's unsaved changes.",
 						control: { type: "toggle", key: "saveOnLeave" },
 					},
 					{
@@ -339,12 +338,12 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: "Heading for a day's events",
-						desc: "A note with a calendar feed (☰ → Calendar feed…) writes a day's events as lines under this heading in the day's card, one level below the card. Updating replaces only the feed's lines; anything you add under the heading stays.",
+						desc: "A day's events go under this heading in its card. Set up a feed from a note's ☰ menu.",
 						control: { type: "text", key: "feedHeading", placeholder: "Calendar" },
 					},
 					{
 						name: "Where the heading goes",
-						desc: "Where a day's card gets the heading the first time its events are added: under the card's title, or at the end of the card. After that it stays wherever it is — move it by hand if you like. At the top, the rest of the card follows the events, which in Markdown terms puts it under the heading too (the Day Planner shows it inside the heading's card) unless it has a heading of its own.",
+						desc: "Used the first time events are added to a card; after that the heading stays put.",
 						control: {
 							type: "dropdown",
 							key: "feedPlacement",
@@ -353,22 +352,22 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 					},
 					{
 						name: "Write events as tasks",
-						desc: "Each event becomes an open task instead of a plain bullet. A task you tick stays ticked when the day is updated.",
+						desc: "Tasks you tick stay ticked when the day is updated.",
 						control: { type: "toggle", key: "feedAsTasks" },
 					},
 					{
 						name: "Update today's card when the note opens",
-						desc: "Fetch the note's feed and update today's card the first time the note opens as cards in a session. Off: update from a card's or a line's right-click menu, the ☰ menu, or the command.",
+						desc: "Once per session, when the note opens as cards.",
 						control: { type: "toggle", key: "feedAutoUpdate" },
 					},
 					{
 						name: "Automatically add new calendar events",
-						desc: "The first time the note opens as cards in a session, fetch its feed and bring every dated card from today on up to date — and make a card for each day with events that has none, as far ahead as the next setting says, without asking. Covers today's card too.",
+						desc: "Also once per session: updates today's and later cards, and creates missing ones.",
 						control: { type: "toggle", key: "feedAutoAdd" },
 					},
 					{
 						name: "How far ahead future events go",
-						desc: "The limit for adding future events: the rest of this calendar year (right for a note per year), 365 days from today, or a range of dates. Add all future events asks each time and remembers the answer here; the automatic update uses it.",
+						desc: "The limit for automatic adding. Add all future events starts from this choice.",
 						control: {
 							type: "dropdown",
 							key: "feedFutureLimit",
@@ -377,12 +376,12 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 					},
 					{
 						name: "Range start date",
-						desc: "The first day whose events are added when the limit above is a range of dates, as YYYY-MM-DD. Add all future events sets it from its calendar.",
+						desc: "Only used when the limit above is a range of dates.",
 						control: { type: "text", key: "feedFutureStart", placeholder: "YYYY-MM-DD" },
 					},
 					{
 						name: "Range end date",
-						desc: "The range's last day, as YYYY-MM-DD. Once it has passed, the automatic update only keeps the range's days up to date.",
+						desc: "The last day events are added for.",
 						control: { type: "text", key: "feedFutureEnd", placeholder: "YYYY-MM-DD" },
 					},
 				],
@@ -469,7 +468,7 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 	}
 
 	/** The preset dropdown is an action, not a stored value: picking one rewrites the
-	 * whole palette, then the tab re-renders so the nine rows show the new colors. */
+	 * whole palette, then the tab re-renders so the color row shows the new colors. */
 	private renderPresetRow(setting: Setting): void {
 		// A render callback is the tab being built (the declarative API bypasses
 		// display()), so tag the tab for the tighter-row CSS here.
@@ -487,19 +486,46 @@ export class SectionCardsSettingTab extends PluginSettingTab {
 		});
 	}
 
-	private renderColorRow(setting: Setting, index: number): void {
-		// The nine rows read as one block; CSS tightens their vertical padding.
-		setting.settingEl.addClass("sfsc-color-row");
-		const entry = this.plugin.palette()[index];
-		setting.addColorPicker((picker) =>
-			picker.setValue(entry.hex).onChange((hex) => void this.plugin.setPaletteColor(index, { hex })),
-		);
-		setting.addText((text) =>
-			text
-				.setPlaceholder(CARD_COLORS[index][1])
-				.setValue(entry.label)
-				.onChange((label) => void this.plugin.setPaletteColor(index, { label })),
-		);
+	/** The palette slot the Color row is showing; kept here so a redraw stays on it. */
+	private colorSlot = 0;
+
+	/** One row for all nine colors: pick a slot, then its color and label. */
+	private renderColorRow(setting: Setting): void {
+		const optionText = (i: number) => `Color ${i + 1}: ${this.plugin.palette()[i].label}`;
+		let picker: ColorComponent | null = null;
+		let text: TextComponent | null = null;
+		// Showing a slot fills the controls; that isn't an edit to save.
+		let filling = false;
+		const showSlot = () => {
+			const entry = this.plugin.palette()[this.colorSlot];
+			filling = true;
+			picker?.setValue(entry.hex);
+			text?.setPlaceholder(CARD_COLORS[this.colorSlot][1]).setValue(entry.label);
+			filling = false;
+		};
+		setting.addDropdown((dropdown) => {
+			for (let i = 0; i < CARD_COLORS.length; i++) dropdown.addOption(String(i), optionText(i));
+			dropdown.setValue(String(this.colorSlot)).onChange((value) => {
+				this.colorSlot = Number(value);
+				showSlot();
+			});
+			setting.addColorPicker((c) => {
+				picker = c.onChange((hex) => {
+					if (!filling) void this.plugin.setPaletteColor(this.colorSlot, { hex });
+				});
+			});
+			setting.addText((t) => {
+				text = t.onChange((label) => {
+					if (filling) return;
+					const slot = this.colorSlot;
+					void this.plugin.setPaletteColor(slot, { label });
+					const option = dropdown.selectEl.options[slot];
+					if (option) option.text = optionText(slot); // the list names the slot by its label
+				});
+				t.inputEl.setAttribute("aria-label", "Color label");
+			});
+		});
+		showSlot();
 	}
 
 	/** headingLevel is stored as a number, but dropdown controls speak strings. */
