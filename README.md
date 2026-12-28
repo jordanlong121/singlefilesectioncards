@@ -43,27 +43,27 @@ It works on any note, and pairs well with
 
 ## Layouts
 
-Pick one from the toolbar's **Layout** button, or press `L` to cycle.
+Pick one from the toolbar's **Layout** button, or press `L` to cycle. Click a thumbnail for the full-size screenshot.
 
-| Layout | What it shows |
-|---|---|
-| [Grid](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#grid) | Masonry columns of cards |
-| [Grid Aligned](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#grid-aligned) | A uniform grid: every row starts at the same height |
-| [Tight](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tight) | Denser, narrower columns |
-| [Tasks Only](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tasks-only) | Each card shows only its task lines |
-| [Horizontal](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#horizontal) | One full-width card per row; good on a phone |
-| [Vertical](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#vertical) | Full-height cards side by side |
-| [Rolodex](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#rolodex) | One card at a time, with title tabs across the top |
-| [Binder](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#binder) | One card at a time, with title tabs down the side |
-| [Day Planner](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#day-planner) | One card at a time, its lines arranged in two columns |
-| [Calendar](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#calendar) | Dated cards by month, two weeks, week, work week or day |
-| [Custom Grid](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#custom-grid) | A freeform canvas: place and resize cards, save arrangements |
-| [Images](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#images) | A canvas of the note's images and videos |
-| [Links](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#links) | A canvas of the note's web links, as page previews |
-| [Table](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#table) | The whole note as a table, a row per heading |
-| [Tree](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tree) | The whole note as a tree of its headings |
+| | Layout | What it shows |
+|---|---|---|
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/grid.png"><img src="screenshots/grid.png" width="180" alt="The Grid layout"></a> | [Grid](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#grid) | Masonry columns of cards |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/aligned.png"><img src="screenshots/aligned.png" width="180" alt="The Grid Aligned layout"></a> | [Grid Aligned](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#grid-aligned) | A uniform grid: every row starts at the same height |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/tight.png"><img src="screenshots/tight.png" width="180" alt="The Tight layout"></a> | [Tight](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tight) | Denser, narrower columns |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/tasks.png"><img src="screenshots/tasks.png" width="180" alt="The Tasks Only layout"></a> | [Tasks Only](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tasks-only) | Each card shows only its task lines |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/horizontal.png"><img src="screenshots/horizontal.png" width="180" alt="The Horizontal layout"></a> | [Horizontal](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#horizontal) | One full-width card per row; good on a phone |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/vertical.png"><img src="screenshots/vertical.png" width="180" alt="The Vertical layout"></a> | [Vertical](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#vertical) | Full-height cards side by side |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/rolodex.png"><img src="screenshots/rolodex.png" width="180" alt="The Rolodex layout"></a> | [Rolodex](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#rolodex) | One card at a time, with title tabs across the top |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/binder.png"><img src="screenshots/binder.png" width="180" alt="The Binder layout"></a> | [Binder](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#binder) | One card at a time, with title tabs down the side |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/planner.png"><img src="screenshots/planner.png" width="180" alt="The Day Planner layout"></a> | [Day Planner](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#day-planner) | One card at a time, its lines arranged in two columns |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/calendar.png"><img src="screenshots/calendar.png" width="180" alt="The Calendar layout"></a> | [Calendar](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#calendar) | Dated cards by month, two weeks, week, work week or day |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/custom.png"><img src="screenshots/custom.png" width="180" alt="The Custom Grid layout"></a> | [Custom Grid](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#custom-grid) | A freeform canvas: place and resize cards, save arrangements |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/images.png"><img src="screenshots/images.png" width="180" alt="The Images layout"></a> | [Images](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#images) | A canvas of the note's images and videos |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/links.png"><img src="screenshots/links.png" width="180" alt="The Links layout"></a> | [Links](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#links) | A canvas of the note's web links, as page previews |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/table.png"><img src="screenshots/table.png" width="180" alt="The Table layout"></a> | [Table](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#table) | The whole note as a table, a row per heading |
+| <a href="https://github.com/jordanlong121/singlefilesectioncards/blob/main/screenshots/tree.png"><img src="screenshots/tree.png" width="180" alt="The Tree layout"></a> | [Tree](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#tree) | The whole note as a tree of its headings |
 
-A [dashboard sidebar](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#dashboard) sits beside any layout with task progress, due tasks,
+A [dashboard sidebar](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/dashboard.md#dashboard) sits beside any layout with task progress, due tasks,
 tags, and a heatmap of your days. [Hierarchy and Dividers](https://github.com/jordanlong121/singlefilesectioncards/blob/main/docs/layouts.md#hierarchy--dividers) group
 the cards under the headings above them.
 

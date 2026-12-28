@@ -5,7 +5,8 @@ The full manual for the plugin. The [project page](../README.md) has the overvie
 | Page | What's in it |
 |---|---|
 | [Getting started](getting-started.md) | Opening a note as cards, and the plugin's commands. |
-| [Layouts](layouts.md) | Every layout, the Dashboard and Heatmap sidebar, and the view modes. |
+| [Layouts](layouts.md) | Every layout, and the view modes. |
+| [Dashboard and Heatmap](dashboard.md) | The dashboard sidebar: the note at a glance, and a heatmap of its days. |
 | [Working with cards](cards.md) | Editing, moving, nesting, selecting, coloring and flipping cards. |
 | [Tasks](tasks.md) | How the cards work with the Tasks plugin. |
 | [Embeds](embeds.md) | Cards from other notes, shown live in any note. |
@@ -13,7 +14,7 @@ The full manual for the plugin. The [project page](../README.md) has the overvie
 | [Notes, the Deck and templates](notes.md) | Switching and managing notes, backgrounds, and templates. |
 | [Settings](settings.md) | Every setting, in one table. |
 | [FAQ and mobile](faq.md) | Common questions, and using the plugin on a phone or tablet. |
-| [What was new in earlier versions](whats-new.md) | Highlights of past releases. |
+| [What's new, by version](whats-new.md) | Highlights of each release, newest first. |
 
 ## Gallery
 
