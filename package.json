@@ -1,11 +1,12 @@
 {
   "name": "obsidian-single-file-section-cards",
-  "version": "2.7.3",
+  "version": "2.7.4",
   "description": "Obsidian plugin: view a single note's sections as editable cards",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs production",
+    "build:internal": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs production internal",
     "test": "node test/run.mjs",
     "lint": "eslint main.ts editor-embed.ts src"
   },
