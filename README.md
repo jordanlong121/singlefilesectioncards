@@ -44,16 +44,11 @@ If this plugin is useful to you, you can support its development:
 
 ## New in 2.7.4
 
-**A Work week on the Calendar.** One week as a planner page: Monday to Wednesday down the left,
-Thursday and Friday down the right, and the weekend sharing the last slot. Pick it from the
-range picker, or press `5` while the Calendar is showing. See [Calendar](#calendar).
-
-![The Calendar's Work week range: Monday to Wednesday down the left, Thursday and Friday down the right, Saturday and Sunday sharing the bottom-right slot](screenshots/calendar-5days.png)
-
-Also since 2.7.3: **Full text** on the [Tree](#tree) grows its nodes to show their text; a cards
-tab can have a [color](#card-colors); the unfiled card is on by default and can be dragged into
-another card; and the core Daily notes command can
-[open today's card](#with-the-core-daily-notes-plugin).
+- **Work week** range on the [Calendar](#calendar): weekdays in two columns, the weekend sharing the last slot.
+- **Full text** on the [Tree](#tree): nodes grow to show their text.
+- **Tab colors**: right-click a cards tab. See [Card colors](#card-colors).
+- The **unfiled card** is on by default, and can be dragged into another card.
+- The core Daily notes command can [open today's card](#with-the-core-daily-notes-plugin).
 
 ### New in 2.7.0
 
@@ -168,19 +163,12 @@ Full-height cards side by side.
 
 ### Custom Grid
 
-A freeform canvas: drag sections on from the tray, then place, move, and resize them.
-The arrangement is remembered per note in the plugin's data — never in your notes. The
-chevron beside **Clear layout** folds the tray to a slim bar so the canvas takes almost the
-whole pane; a click on that bar, the panel button in the zoom controls (bottom-left), or ☰ →
-**Show the list beside the canvas** brings it back. The Images and Links canvases fold the same way.
-**Saved layouts** (the row beneath) name the current arrangement — placements, zoom, and the
-note's background — so a note can switch between, say, a "SWOT" grid and a "Timeline" strip;
-pick one from the dropdown to apply it, save again under the same name to update it. Once
-the canvas drifts from the applied layout its name wears an asterisk, and clearing the
-canvas, switching layouts, or leaving the Custom Grid first asks whether to save. Saved
-layouts also appear as tiles in the toolbar's Layout picker, after the layouts, so one is a
-click away from any layout; and the New note wizard offers a template note's saved layouts,
-so a note made from a template can open on one of them.
+A freeform canvas: drag sections on from the tray, then place, move, and resize them. The
+arrangement is remembered per note in the plugin's data, never in your notes. The chevron
+beside **Clear layout** folds the tray away.
+
+**Saved layouts** name an arrangement, with its zoom and background, so a note can switch
+between several. They also show as tiles in the toolbar's Layout picker.
 
 ![Custom Grid](screenshots/custom.png)
 
@@ -331,16 +319,15 @@ The panels stack in one column. The sidebar follows the cards tab in front and r
 the note changes — an edit in a card, a ticked task, a sync. A task or ranked card opens the
 note at that line, and a level or tag applies to the layout showing (filtering its cards in
 place where it has cards to filter, else switching to the Grid). The **Dashboard /
-Heatmap** switch at its top swaps the panels for the note's [Heatmap](#heatmap), with the same
-span, shading, and stats; it steps through periods on its own, so the cards tab stays put.
+Heatmap** switch at its top swaps the panels for the note's Heatmap.
 
-### Heatmap
+#### Heatmap
 
-A graph of the dated cards, a square a day, with stats above. It isn't a layout: it lives in
-the [dashboard sidebar](#dashboard), beside whichever layout you're working in. Pick
-**Heatmap** at the top of the sidebar, or the **Heatmap** button in the Dashboard's Days
-panel. Click a day to open (or create) its card; hover one to preview its text and tallies.
-Needs date headings. (Before 2.7.3 it was a layout; a note left on it opens on the Grid.)
+The dashboard sidebar's other face: a graph of the dated cards, a square a day, with stats
+above. Pick **Heatmap** at the top of the sidebar, or the **Heatmap** button in the
+Dashboard's Days panel. Click a day to open (or create) its card; hover one to preview its
+text and tallies. It steps through periods on its own, so the cards tab stays put. Needs date
+headings. (Before 2.7.3 it was a layout; a note left on it opens on the Grid.)
 
 - **Span** — **All** (every dated day), or one **Year**, **Quarter**, or **Month**, with
   arrows to step through them and **Today** to come back. A quarter gets bigger squares; a
@@ -375,6 +362,8 @@ node for all of it, or fold branches to make room). A note with more headings th
 each still scrolls. Remembered per note.
 
 ![Tree](screenshots/tree.png)
+
+![The Tree with Full text on: every node showing its text, the whole tree fitted to the pane's height](screenshots/tree-full.png)
 
 ### Binder
 

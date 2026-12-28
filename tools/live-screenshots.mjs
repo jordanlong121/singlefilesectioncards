@@ -2,7 +2,7 @@
 // Table, Tree, Binder and Dashboard layouts, whose DOM the harness doesn't mirror. Start Obsidian
 // on the sample vault with --remote-debugging-port=9222 (see tools/drive-obsidian.mjs),
 // then:
-//   node tools/live-screenshots.mjs            → writes screenshots/{table,tree,binder,dashboard}.png
+//   node tools/live-screenshots.mjs            → writes screenshots/{table,tree,tree-full,binder,dashboard}.png
 //   ONLY=dashboard node tools/live-screenshots.mjs   → just the named shot(s), comma-separated
 // The window is put in the dark theme at 1280×760 with the sidebars and status bar out
 // of the way for the shots, and put back afterwards.
@@ -68,6 +68,22 @@ const SHOTS = [
 			item?.querySelector(":scope > .sc-tree-node .sc-tree-toggle")?.click();
 		})()`,
 		after: colorHeadings({ "Getting Started": null, "Ways Of Working": null, "Reference": null, "Documentation": null }),
+	},
+	// The Tree with Full text on: every node grown to its text, fitted to the pane's height.
+	{
+		name: "tree-full",
+		note: "Handbook.md",
+		layout: "tree",
+		prep: `(async () => {
+			await (${colorHeadings({ "Getting Started": "blue", "Ways Of Working": "green", "Reference": "orange", "Documentation": "purple" })});
+			await app.plugins.plugins["single-file-section-cards"].setTreeFull(v.filePath, true, v.viewSettings());
+			await v.refresh();
+			await new Promise((r) => setTimeout(r, 800));
+		})()`,
+		after: `(async () => {
+			await app.plugins.plugins["single-file-section-cards"].setTreeFull(v.filePath, false, v.viewSettings());
+			await (${colorHeadings({ "Getting Started": null, "Ways Of Working": null, "Reference": null, "Documentation": null })});
+		})()`,
 	},
 	{
 		name: "binder",
@@ -271,6 +287,9 @@ try {
 			await app.plugins.plugins["single-file-section-cards"].openCardsView(${JSON.stringify(s.note)});
 			await new Promise((r) => setTimeout(r, 900));
 			for (const l of app.workspace.getLeavesOfType("markdown")) l.detach();
+			// The note's own tab may have reopened as cards too: one cards tab in the shot.
+			for (const l of app.workspace.getLeavesOfType("section-cards-view").slice(1)) l.detach();
+			await new Promise((r) => setTimeout(r, 300));
 			const v = ${V};
 			v.deckMode = false;
 			v.switchLayout(${JSON.stringify(s.layout)});
