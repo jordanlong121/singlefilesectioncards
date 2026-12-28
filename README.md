@@ -342,7 +342,7 @@ headings. (Before 2.7.3 it was a layout; a note left on it opens on the Grid.)
 
 The span, shading, and tag are remembered per note.
 
-![The Heatmap over a year of daily notes, shaded by tasks done, with the span buttons, shading picker, and stats above](screenshots/heatmap.png)
+![The Heatmap in the dashboard sidebar, beside a journal on the Grid: the span buttons, the shading picker, stats, and a square a day shaded by tasks done](screenshots/heatmap.png)
 
 ### Table
 

@@ -165,16 +165,27 @@ function journalNote() {
 	}
 	return out.join("\n");
 }
-const vaultDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "sample-vault");
+// VAULT names the vault Obsidian has open, when it isn't the repo's sample-vault (a copy, say).
+const vaultDir = process.env.VAULT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "sample-vault");
 SHOTS.push({
 	name: "heatmap",
 	note: "Journal 2026.md",
-	layout: "heatmap",
-	// The graph only fills the top of the pane; leave the empty rest out.
-	clip: { width: 1280, height: 425 },
+	// The Heatmap lives in the dashboard sidebar: the journal on the Grid, the sidebar
+	// opened wide on its Heatmap beside it.
+	layout: "grid",
 	before: () => fs.writeFileSync(path.join(vaultDir, "Journal 2026.md"), journalNote()),
 	cleanup: () => fs.rmSync(path.join(vaultDir, "Journal 2026.md"), { force: true }),
-	prep: `(async () => { v.heatAnchor = null; v.refresh(); await new Promise((r) => setTimeout(r, 600)); })()`,
+	prep: `(async () => {
+		const p = app.plugins.plugins["single-file-section-cards"];
+		app.workspace.rightSplit.expand();
+		app.workspace.rightSplit.setSize?.(${process.env.HEAT_WIDTH ?? 460});
+		await p.showSidebarHeatmap(v);
+		await new Promise((r) => setTimeout(r, 1200));
+	})()`,
+	after: `(async () => {
+		for (const l of app.workspace.getLeavesOfType("section-cards-dashboard-sidebar")) l.detach();
+		app.workspace.rightSplit.collapse();
+	})()`,
 });
 
 // The novel banner's shot (screenshots/novel-full.png, used by tools/make_heroes.py): a
